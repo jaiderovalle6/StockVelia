@@ -23,7 +23,7 @@ const fileFilter = (_req, file, cb) => {
     if (!tiposPermitidos.includes(file.mimetype)) {
         return cb(
             new Error("Formato no permitido. Solo se aceptan imágenes JPG, PNG o WEBP."),
-            false,
+            false
         );
     }
     cb(null, true);
@@ -32,7 +32,7 @@ const fileFilter = (_req, file, cb) => {
 const upload = multer({
     storage,
     fileFilter,
-    limits: { fileSize: 2 * 1024 * 1024 }, 
+    limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
 });
 
 export const subirAvatarMiddleware = (req, res, next) => {
@@ -40,7 +40,7 @@ export const subirAvatarMiddleware = (req, res, next) => {
         if (err instanceof multer.MulterError) {
             if (err.code === "LIMIT_FILE_SIZE") {
                 return res.status(400).json({
-                    error: "La imagen supera el tamaño máximo permitido de 2 MB.",
+                    error: "La imagen supera el tamaño máximo permitido de 5 MB.",
                 });
             }
             return res.status(400).json({ error: `Error al subir archivo: ${err.message}` });
