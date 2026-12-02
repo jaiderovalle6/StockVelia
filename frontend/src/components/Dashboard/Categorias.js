@@ -5,9 +5,13 @@ import {
   actualizarCategoria,
   eliminarCategoria,
 } from "../../services/categoriaService";
+import { obtenerUrlAvatar } from "../../utils/temaEmpresa";
 import ModalCategoria from "./modales/ModalCategoria";
 import "../../styles/Categorias.css";
 import Swal from "sweetalert2";
+
+const IMAGEN_CAT_DEFECTO =
+  "https://placehold.co/120x120/fcfbff/6818a5?text=Categoria";
 
 function obtenerUsuarioGuardado() {
   try {
@@ -53,9 +57,23 @@ function Categorias() {
     setModalAbierto(true);
   };
 
-  const handleGuardarCategoria = async ({ nombre, descripcion, id_categoria }) => {
+  const handleGuardarCategoria = async ({
+    nombre,
+    descripcion,
+    imagen,
+    archivoImagen,
+    id_categoria,
+  }) => {
     try {
       const usuarioLogueado = obtenerUsuarioGuardado();
+      const payload = {
+        nombre,
+        descripcion,
+        imagen,
+        archivoImagen,
+        id_empresa: usuarioLogueado.id_empresa,
+      };
+
       if (id_categoria) {
         if (!esAdmin) {
           Swal.fire({
@@ -66,13 +84,9 @@ function Categorias() {
             confirmButtonText: "Entendido",
             confirmButtonColor: "#5e059e",
           });
-          return;
+          return false;
         }
-        await actualizarCategoria(id_categoria, {
-          nombre,
-          descripcion,
-          id_empresa: usuarioLogueado.id_empresa,
-        });
+        await actualizarCategoria(id_categoria, payload);
         Swal.fire({
           icon: "success",
           iconColor: "#5e059e",
@@ -82,11 +96,7 @@ function Categorias() {
           confirmButtonColor: "#5e059e",
         });
       } else {
-        await crearCategoria({
-          nombre,
-          descripcion,
-          id_empresa: usuarioLogueado.id_empresa,
-        });
+        await crearCategoria(payload);
         Swal.fire({
           icon: "success",
           iconColor: "#5e059e",
@@ -99,15 +109,18 @@ function Categorias() {
       setModalAbierto(false);
       setCategoriaAEditar(null);
       await cargarCategorias();
+      return true;
     } catch (error) {
       Swal.fire({
         icon: "error",
         iconColor: "#5e059e",
         title: "Ops...",
-        text: error.response?.data?.error || "No se pudo completar la operación.",
+        text:
+          error.response?.data?.error || "No se pudo completar la operación.",
         confirmButtonText: "Entendido",
         confirmButtonColor: "#5e059e",
       });
+      return false;
     }
   };
 
@@ -139,7 +152,9 @@ function Categorias() {
             icon: "error",
             iconColor: "#5e059e",
             title: "Error al eliminar",
-            text: error.response?.data?.error || "No se pudo eliminar la categoría.",
+            text:
+              error.response?.data?.error ||
+              "No se pudo eliminar la categoría.",
             confirmButtonText: "Entendido",
             confirmButtonColor: "#5e059e",
           });
@@ -162,60 +177,79 @@ function Categorias() {
           </button>
         )}
       </div>
-
       <div className="categorias-cards-container">
         {categorias.length === 0 ? (
           <div className="categorias-vacio">
             <p>
-              No hay categorías registradas todavía. ¡Crea la primera con el botón
-              superior!
+              No hay categorías registradas todavía. ¡Crea la primera con el
+              botón superior!
             </p>
           </div>
         ) : (
           <div className="categorias-grid">
-            {categorias.map((cat) => (
-              <div className="categoria-card" key={cat.id_categoria}>
-                <div className="categoria-info">
-                  <h3>{cat.nombre}</h3>
-                  <p className="categoria-desc">
-                    {cat.descripcion || "Sin descripción"}
-                  </p>
-                  <div className="categoria-footer">
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: "6px",
-                        width: "100%",
-                        justifyContent: "flex-end",
+            {categorias.map((cat) => {
+              const srcImg =
+                obtenerUrlAvatar(cat.imagen) || IMAGEN_CAT_DEFECTO;
+              return (
+                <div className="categoria-card" key={cat.id_categoria}>
+                  <div className="categoria-info">
+                    <img
+                      src={srcImg}
+                      alt={cat.nombre || "Categoría"}
+                      onError={(e) => {
+                        if (e.currentTarget.src !== IMAGEN_CAT_DEFECTO) {
+                          e.currentTarget.src = IMAGEN_CAT_DEFECTO;
+                        }
                       }}
-                    >
-                      {esAdmin && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn-action"
-                            onClick={() => abrirModalEditar(cat)}
-                          >
-                            Editar
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-action btn-delete"
-                            onClick={() => handleEliminar(cat.id_categoria)}
-                          >
-                            Eliminar
-                          </button>
-                        </>
-                      )}
+                      style={{
+                        width: "64px",
+                        height: "64px",
+                        objectFit: "cover",
+                        borderRadius: "10px",
+                        marginBottom: "10px",
+                        border: "1px solid #ede9fe",
+                      }}
+                    />
+                    <h3>{cat.nombre}</h3>
+                    <p className="categoria-desc">
+                      {cat.descripcion || "Sin descripción"}
+                    </p>
+                    <div className="categoria-footer">
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "6px",
+                          width: "100%",
+                          justifyContent: "flex-end",
+                        }}
+                      >
+                        {esAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-action"
+                              onClick={() => abrirModalEditar(cat)}
+                            >
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-action btn-delete"
+                              onClick={() => handleEliminar(cat.id_categoria)}
+                            >
+                              Eliminar
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
-
       <ModalCategoria
         isOpen={modalAbierto}
         onClose={() => {

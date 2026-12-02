@@ -12,11 +12,10 @@ function Reportes() {
   const [tipoReporte, setTipoReporte] = useState("inventario");
   const [datos, setDatos] = useState([]);
   const [cargando, setCargando] = useState(false);
-
   const [fechaInicio, setFechaInicio] = useState("");
   const [fechaFin, setFechaFin] = useState("");
-
   const [productoSeleccionado, setProductoSeleccionado] = useState("");
+  const [usuarioSeleccionado, setUsuarioSeleccionado] = useState("");
   const [movimientosBase, setMovimientosBase] = useState([]);
 
   const usuario = useMemo(() => {
@@ -32,7 +31,6 @@ function Reportes() {
       setCargando(true);
       const idEmpresa = usuario?.id_empresa;
       if (!idEmpresa) return;
-
       if (tipoReporte === "inventario") {
         const res = await obtenerReporteInventario(idEmpresa);
         setDatos(Array.isArray(res) ? res : []);
@@ -57,7 +55,6 @@ function Reportes() {
     if (tipoReporte === "inventario") {
       return datos;
     }
-
     const inicioTs = fechaInicio
       ? new Date(`${fechaInicio}T00:00:00`).getTime()
       : null;
@@ -74,24 +71,33 @@ function Reportes() {
         if (inicioTs && itemTs < inicioTs) return false;
         if (finTs && itemTs > finTs) return false;
       }
-
       if (productoSeleccionado) {
         const nombreProd = String(item.producto_nombre || "").toLowerCase();
         if (nombreProd !== productoSeleccionado.toLowerCase()) {
           return false;
         }
       }
-
+      if (usuarioSeleccionado) {
+        const nombreUsr = String(item.usuario_nombre || "").toLowerCase();
+        if (nombreUsr !== usuarioSeleccionado.toLowerCase()) {
+          return false;
+        }
+      }
       return true;
     });
-  }, [tipoReporte, datos, fechaInicio, fechaFin, productoSeleccionado]);
+  }, [
+    tipoReporte,
+    datos,
+    fechaInicio,
+    fechaFin,
+    productoSeleccionado,
+    usuarioSeleccionado,
+  ]);
 
-  // Totales agregados de inventario (HU-016)
   const resumenInventario = useMemo(() => {
     if (tipoReporte !== "inventario") {
       return { volumenTotal: 0, valorTotal: 0, porCategoria: [] };
     }
-
     let volumenTotal = 0;
     let valorTotal = 0;
     const mapaCategorias = new Map();
@@ -101,10 +107,8 @@ function Reportes() {
       const precio = Number(item.precio || 0);
       const subtotal = stock * precio;
       const cat = item.categoria_nombre || "Sin categoría";
-
       volumenTotal += stock;
       valorTotal += subtotal;
-
       const actual = mapaCategorias.get(cat) || {
         categoria: cat,
         unidades: 0,
@@ -130,6 +134,14 @@ function Reportes() {
     return Array.from(setNombres);
   }, [movimientosBase]);
 
+  const usuariosUnicos = useMemo(() => {
+    const setUsuarios = new Set();
+    movimientosBase.forEach((m) => {
+      if (m.usuario_nombre) setUsuarios.add(m.usuario_nombre);
+    });
+    return Array.from(setUsuarios);
+  }, [movimientosBase]);
+
   const descargarPDF = () => {
     if (datosFiltrados.length === 0) {
       Swal.fire({
@@ -148,12 +160,11 @@ function Reportes() {
     doc.text(
       `Reporte de ${tipoReporte === "inventario"
         ? "Inventario Actual"
-        : "Historial de Movimientos"
+        : "Historial de Movimientos y Actividad"
       }`,
       14,
       20
     );
-
     doc.setFontSize(10);
     doc.setTextColor(100, 100, 100);
     doc.text(
@@ -180,17 +191,20 @@ function Reportes() {
         item.categoria_nombre || "Sin categoría",
         item.stock,
         `$${Number(item.precio || 0).toLocaleString()}`,
-        `$${(Number(item.stock || 0) * Number(item.precio || 0)).toLocaleString()}`,
+        `$${(
+          Number(item.stock || 0) * Number(item.precio || 0)
+        ).toLocaleString()}`,
       ]);
     } else {
-      columns = ["Fecha", "Tipo", "Producto", "Cantidad", "Usuario"];
+      columns = ["Fecha", "Acción", "Elemento", "Cantidad", "Resumen", "Usuario"];
       body = datosFiltrados.map((item) => [
         item.fecha && !Number.isNaN(new Date(item.fecha).getTime())
           ? new Date(item.fecha).toLocaleDateString()
           : "Sin fecha",
         item.tipo,
         item.producto_nombre,
-        item.cantidad,
+        item.cantidad ?? "—",
+        item.motivo || "-",
         item.usuario_nombre,
       ]);
     }
@@ -222,11 +236,10 @@ function Reportes() {
     }
 
     const escapar = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
-
     const headers =
       tipoReporte === "inventario"
         ? ["Código", "Producto", "Categoría", "Stock", "Precio", "Valoración"]
-        : ["Fecha", "Tipo", "Producto", "Cantidad", "Usuario"];
+        : ["Fecha", "Acción", "Elemento", "Cantidad", "Resumen", "Usuario"];
 
     const filas = datosFiltrados.map((item) =>
       tipoReporte === "inventario"
@@ -244,7 +257,8 @@ function Reportes() {
             : "Sin fecha",
           item.tipo,
           item.producto_nombre,
-          item.cantidad,
+          item.cantidad ?? "—",
+          item.motivo || "-",
           item.usuario_nombre,
         ]
     );
@@ -300,7 +314,6 @@ function Reportes() {
               Historial de Movimientos
             </button>
           </div>
-
           <button
             type="button"
             onClick={descargarExcelCSV}
@@ -316,7 +329,6 @@ function Reportes() {
           >
             📊 Exportar Excel (.csv)
           </button>
-
           <button
             type="button"
             onClick={descargarPDF}
@@ -339,7 +351,6 @@ function Reportes() {
         </div>
       </div>
 
-      {/* Filtros de fecha e historial individual en movimientos (HU-017 & HU-018) */}
       {tipoReporte === "movimientos" && (
         <div
           style={{
@@ -367,14 +378,26 @@ function Reportes() {
             />
           </label>
           <select
+            value={usuarioSeleccionado}
+            onChange={(e) => setUsuarioSeleccionado(e.target.value)}
+            style={{ padding: "6px 10px", borderRadius: "6px" }}
+          >
+            <option value="">Todos los usuarios</option>
+            {usuariosUnicos.map((nombreUsr) => (
+              <option key={nombreUsr} value={nombreUsr}>
+                Usuario: {nombreUsr}
+              </option>
+            ))}
+          </select>
+          <select
             value={productoSeleccionado}
             onChange={(e) => setProductoSeleccionado(e.target.value)}
             style={{ padding: "6px 10px", borderRadius: "6px" }}
           >
-            <option value="">Todos los productos (Historial general)</option>
+            <option value="">Todos los elementos</option>
             {productosUnicos.map((nombre) => (
               <option key={nombre} value={nombre}>
-                Historial de: {nombre}
+                Elemento: {nombre}
               </option>
             ))}
           </select>
@@ -385,6 +408,7 @@ function Reportes() {
               setFechaInicio("");
               setFechaFin("");
               setProductoSeleccionado("");
+              setUsuarioSeleccionado("");
             }}
           >
             Limpiar filtros
@@ -392,7 +416,6 @@ function Reportes() {
         </div>
       )}
 
-      {/* Totales agregados y por categoría en inventario (HU-016) */}
       {tipoReporte === "inventario" && (
         <div style={{ marginBottom: "18px" }}>
           <div
@@ -453,9 +476,10 @@ function Reportes() {
                 ) : (
                   <tr>
                     <th>Fecha</th>
-                    <th>Tipo</th>
-                    <th>Producto</th>
+                    <th>Acción</th>
+                    <th>Elemento</th>
                     <th>Cantidad</th>
+                    <th>Resumen</th>
                     <th>Usuario</th>
                   </tr>
                 )}
@@ -507,7 +531,8 @@ function Reportes() {
                           </span>
                         </td>
                         <td>{item.producto_nombre}</td>
-                        <td>{item.cantidad}</td>
+                        <td>{item.cantidad ?? "—"}</td>
+                        <td>{item.motivo || "-"}</td>
                         <td>{item.usuario_nombre}</td>
                       </tr>
                     )

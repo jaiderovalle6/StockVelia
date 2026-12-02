@@ -39,9 +39,11 @@ function Movimientos() {
   }, [cargarMovimientos]);
 
   const movimientosFiltrados = movimientos.filter((m) => {
-    const q = busqueda.toLowerCase();
+    const q = busqueda.trim().toLowerCase();
+    if (!q) return true;
     return (
       m.nombre_producto?.toLowerCase().includes(q) ||
+      m.codigo_producto?.toLowerCase().includes(q) ||
       m.motivo?.toLowerCase().includes(q) ||
       m.nombre_usuario?.toLowerCase().includes(q)
     );
@@ -59,7 +61,7 @@ function Movimientos() {
             <IconSearch size={20} className="icono-busqueda" />
             <input
               type="text"
-              placeholder="Buscar por producto, motivo o responsable..."
+              placeholder="Buscar por producto, código, motivo o responsable..."
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
             />
@@ -79,7 +81,6 @@ function Movimientos() {
           </button>
         </div>
       </div>
-
       <div className="tabla-card">
         {cargando ? (
           <p className="cargando-texto">Cargando movimientos...</p>
@@ -108,8 +109,7 @@ function Movimientos() {
                   <tr key={m.id_movimiento}>
                     <td>
                       <span
-                        className={`badge-tipo ${esEntrada ? "entrada" : "salida"
-                          }`}
+                        className={`badge-tipo ${esEntrada ? "entrada" : "salida"}`}
                       >
                         {esEntrada ? (
                           <IconArrowDownLeft size={16} />
@@ -119,10 +119,12 @@ function Movimientos() {
                         {m.tipo_movimiento}
                       </span>
                     </td>
-                    <td className="font-weight-600">{m.nombre_producto}</td>
+                    <td className="font-weight-600">
+                      {m.nombre_producto || "Producto eliminado"}
+                    </td>
                     <td>{m.motivo}</td>
                     <td>{m.cantidad} un.</td>
-                    <td>{m.nombre_usuario}</td>
+                    <td>{m.nombre_usuario || "Usuario del sistema"}</td>
                     <td className="texto-observacion">
                       {m.observacion || "Sin observaciones"}
                     </td>
@@ -134,7 +136,6 @@ function Movimientos() {
           </table>
         )}
       </div>
-
       <ModalMovimiento
         isOpen={modalAbierto}
         onClose={() => setModalAbierto(false)}

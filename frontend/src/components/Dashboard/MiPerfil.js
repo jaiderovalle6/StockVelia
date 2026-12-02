@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { IconCamera, IconPalette, IconLock, IconUser } from "@tabler/icons-react";
+import { IconCamera, IconPalette, IconLock, IconUser, IconLink } from "@tabler/icons-react";
 import Swal from "sweetalert2";
 import api from "../../services/api";
 import { aplicarColorTemaEmpresa, obtenerUrlAvatar } from "../../utils/temaEmpresa";
@@ -15,7 +15,7 @@ const PALETA_COLORES = [
 ];
 
 const FORMATOS_PERMITIDOS = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
-const TAMANO_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
+const TAMANO_MAX_BYTES = 5 * 1024 * 1024;
 const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{6,}$/;
 
 function MiPerfil({ onUsuarioActualizado }) {
@@ -25,8 +25,13 @@ function MiPerfil({ onUsuarioActualizado }) {
     const [passwordActual, setPasswordActual] = useState("");
     const [nuevaPassword, setNuevaPassword] = useState("");
     const [confirmarPassword, setConfirmarPassword] = useState("");
+
+    const [modoFoto, setModoFoto] = useState("local");
+    const [fotoUrl, setFotoUrl] = useState("");
     const [archivoFoto, setArchivoFoto] = useState(null);
     const [previewFoto, setPreviewFoto] = useState(null);
+    const [errorPreviewFoto, setErrorPreviewFoto] = useState(false);
+
     const [colorTema, setColorTema] = useState("#5e059e");
     const [guardandoPerfil, setGuardandoPerfil] = useState(false);
     const [guardandoFoto, setGuardandoFoto] = useState(false);
@@ -36,9 +41,12 @@ function MiPerfil({ onUsuarioActualizado }) {
         try {
             const { data } = await api.get("/usuarios/perfil");
             const colorActual = data.color_tema || "#5e059e";
+            const fotoActual = data.foto_perfil || "";
             setPerfil(data);
             setNombre(data.nombre || "");
             setTelefono(data.telefono || "");
+            setFotoUrl(/^https?:\/\//i.test(fotoActual) ? fotoActual : "");
+            setModoFoto(/^https?:\/\//i.test(fotoActual) ? "url" : "local");
             setColorTema(colorActual);
             aplicarColorTemaEmpresa(colorActual);
         } catch (error) {
@@ -82,6 +90,21 @@ function MiPerfil({ onUsuarioActualizado }) {
         }
         setArchivoFoto(null);
         setPreviewFoto(null);
+        setErrorPreviewFoto(false);
+    };
+
+    const handleCambiarModoFoto = (nuevoModo) => {
+        setErrorPreviewFoto(false);
+        setModoFoto(nuevoModo);
+        if (nuevoModo === "url") {
+            if (previewFoto) {
+                URL.revokeObjectURL(previewFoto);
+            }
+            setArchivoFoto(null);
+            setPreviewFoto(null);
+        } else {
+            setFotoUrl("");
+        }
     };
 
     const handleSeleccionFoto = (e) => {
@@ -105,13 +128,14 @@ function MiPerfil({ onUsuarioActualizado }) {
                 icon: "warning",
                 iconColor: "#5e059e",
                 title: "Archivo muy pesado",
-                text: "La fotografía de perfil no puede superar los 2 MB.",
+                text: "La fotografía de perfil no puede superar los 5 MB.",
                 confirmButtonColor: "#5e059e",
             });
             e.target.value = "";
             return;
         }
 
+        setErrorPreviewFoto(false);
         if (previewFoto) {
             URL.revokeObjectURL(previewFoto);
         }
@@ -121,17 +145,46 @@ function MiPerfil({ onUsuarioActualizado }) {
 
     const handleSubirFoto = async (e) => {
         e.preventDefault();
-        if (!archivoFoto) return;
+        const urlLimpia = fotoUrl.trim();
 
-        const formData = new FormData();
-        formData.append("foto_perfil", archivoFoto);
-        setGuardandoFoto(true);
-
-        try {
-            const { data } = await api.post("/usuarios/perfil/foto", formData, {
-                headers: { "Content-Type": "multipart/form-data" },
+        if (modoFoto === "local" && !archivoFoto) {
+            Swal.fire({
+                icon: "warning",
+                iconColor: "#5e059e",
+                title: "Sin archivo",
+                text: "Selecciona una imagen desde tu equipo para guardar.",
+                confirmButtonColor: "#5e059e",
             });
+            return;
+        }
 
+        if (modoFoto === "url" && (!urlLimpia || !/^https?:\/\//i.test(urlLimpia))) {
+            Swal.fire({
+                icon: "warning",
+                iconColor: "#5e059e",
+                title: "URL inválida",
+                text: "Ingresa una URL válida que comience con http:// o https://.",
+                confirmButtonColor: "#5e059e",
+            });
+            return;
+        }
+
+        setGuardandoFoto(true);
+        try {
+            let response;
+            if (modoFoto === "local" && archivoFoto) {
+                const formData = new FormData();
+                formData.append("foto_perfil", archivoFoto);
+                response = await api.post("/usuarios/perfil/foto", formData, {
+                    headers: { "Content-Type": "multipart/form-data" },
+                });
+            } else {
+                response = await api.post("/usuarios/perfil/foto", {
+                    foto_perfil: urlLimpia,
+                });
+            }
+
+            const { data } = response;
             const usuarioGuardado = JSON.parse(localStorage.getItem("usuario") || "{}");
             const usuarioActualizado = {
                 ...usuarioGuardado,
@@ -151,7 +204,7 @@ function MiPerfil({ onUsuarioActualizado }) {
                 showConfirmButton: false,
             });
         } catch (error) {
-            manejarErrorPeticion(error, "No se pudo subir la foto de perfil.");
+            manejarErrorPeticion(error, "No se pudo actualizar la foto de perfil.");
         } finally {
             setGuardandoFoto(false);
         }
@@ -171,7 +224,9 @@ function MiPerfil({ onUsuarioActualizado }) {
             return;
         }
 
-        const intentaCambiarPassword = Boolean(passwordActual || nuevaPassword || confirmarPassword);
+        const intentaCambiarPassword = Boolean(
+            passwordActual || nuevaPassword || confirmarPassword
+        );
 
         if (intentaCambiarPassword) {
             if (!passwordActual || !nuevaPassword || !confirmarPassword) {
@@ -259,10 +314,11 @@ function MiPerfil({ onUsuarioActualizado }) {
             });
             const nuevoColor = data.empresa.color_tema;
             const usuarioGuardado = JSON.parse(localStorage.getItem("usuario") || "{}");
-            const empresasActualizadas = (usuarioGuardado.empresasDisponibles || []).map((emp) =>
-                Number(emp.id_empresa) === Number(data.empresa.id_empresa)
-                    ? { ...emp, color_tema: nuevoColor }
-                    : emp
+            const empresasActualizadas = (usuarioGuardado.empresasDisponibles || []).map(
+                (emp) =>
+                    Number(emp.id_empresa) === Number(data.empresa.id_empresa)
+                        ? { ...emp, color_tema: nuevoColor }
+                        : emp
             );
             const usuarioActualizado = {
                 ...usuarioGuardado,
@@ -284,7 +340,10 @@ function MiPerfil({ onUsuarioActualizado }) {
                 showConfirmButton: false,
             });
         } catch (error) {
-            manejarErrorPeticion(error, "No se pudo actualizar el color de la empresa.");
+            manejarErrorPeticion(
+                error,
+                "No se pudo actualizar el color de la empresa."
+            );
         } finally {
             setGuardandoColor(false);
         }
@@ -294,62 +353,103 @@ function MiPerfil({ onUsuarioActualizado }) {
         return <div className="mi-perfil-container">Cargando perfil...</div>;
     }
 
-    const avatarMostrado = previewFoto || obtenerUrlAvatar(perfil.foto_perfil);
+    const avatarMostrado = errorPreviewFoto
+        ? null
+        : previewFoto ||
+        (modoFoto === "url" && fotoUrl.trim()
+            ? obtenerUrlAvatar(fotoUrl.trim())
+            : obtenerUrlAvatar(perfil.foto_perfil));
 
     return (
         <div className="mi-perfil-container">
             <h2>Mi Perfil Personal</h2>
 
-            {/* Foto de perfil + datos de solo lectura */}
             <div className="perfil-card">
                 <div className="perfil-avatar-bloque">
                     {avatarMostrado ? (
-                        <img src={avatarMostrado} alt="Foto de perfil" className="perfil-foto-img" />
+                        <img
+                            src={avatarMostrado}
+                            alt="Foto de perfil"
+                            className="perfil-foto-img"
+                            onError={() => setErrorPreviewFoto(true)}
+                        />
                     ) : (
                         <div className="perfil-foto-placeholder">
                             {perfil.nombre?.charAt(0).toUpperCase() || <IconUser size={36} />}
                         </div>
                     )}
 
-                    <form onSubmit={handleSubirFoto} className="perfil-foto-form">
-                        <label className="btn-secundario">
-                            <IconCamera size={18} />
-                            <span>Elegir foto (JPG, PNG, WEBP · máx. 2 MB)</span>
-                            <input
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp"
-                                onChange={handleSeleccionFoto}
-                                hidden
-                            />
-                        </label>
+                    <form onSubmit={handleSubirFoto} className="perfil-foto-controles">
+                        <div className="perfil-foto-botones">
+                            <label
+                                className={`btn-secundario ${modoFoto === "local" ? "btn-modo-foto--activo" : ""
+                                    }`}
+                                onClick={() => handleCambiarModoFoto("local")}
+                            >
+                                <IconCamera size={18} />
+                                <span>{archivoFoto ? archivoFoto.name : "Elegir foto"}</span>
+                                <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    onChange={handleSeleccionFoto}
+                                    hidden
+                                />
+                            </label>
 
-                        {archivoFoto && (
-                            <>
-                                <button type="submit" className="btn-guardar" disabled={guardandoFoto}>
-                                    {guardandoFoto ? "Subiendo..." : "Guardar foto"}
-                                </button>
-                                <button
-                                    type="button"
-                                    className="btn-cancelar"
-                                    onClick={limpiarSeleccionFoto}
-                                    disabled={guardandoFoto}
-                                >
-                                    Cancelar
-                                </button>
-                            </>
+                            <button
+                                type="button"
+                                className={`btn-modo-foto ${modoFoto === "url" ? "btn-modo-foto--activo" : ""
+                                    }`}
+                                onClick={() => handleCambiarModoFoto("url")}
+                            >
+                                <IconLink size={16} />
+                                <span>URL</span>
+                            </button>
+
+                            <button
+                                type="submit"
+                                className="btn-guardar"
+                                disabled={
+                                    guardandoFoto ||
+                                    (modoFoto === "local" ? !archivoFoto : !fotoUrl.trim())
+                                }
+                            >
+                                {guardandoFoto ? "Guardando..." : "Guardar foto"}
+                            </button>
+                        </div>
+
+                        {modoFoto === "url" && (
+                            <input
+                                type="text"
+                                className="perfil-foto-url-input"
+                                placeholder="https://ejemplo.com/avatar.jpg"
+                                value={fotoUrl}
+                                onChange={(e) => {
+                                    setErrorPreviewFoto(false);
+                                    setFotoUrl(e.target.value);
+                                }}
+                            />
                         )}
                     </form>
                 </div>
 
                 <div className="perfil-solo-lectura">
-                    <p><strong>Correo electrónico:</strong> {perfil.correo}</p>
-                    <p><strong>Rol asignado:</strong> {perfil.nombre_rol} (Solo lectura)</p>
-                    <p><strong>Empresa activa:</strong> {perfil.nombre_empresa} (Solo lectura)</p>
+                    <p>
+                        <strong>Correo electrónico:</strong> {perfil.correo}
+                    </p>
+                    <p>
+                        <strong>Rol asignado:</strong> {perfil.nombre_rol} (Solo lectura)
+                    </p>
+                    <p>
+                        <strong>Empresa activa:</strong> {perfil.nombre_empresa} (Solo lectura)
+                    </p>
                 </div>
             </div>
 
             <form onSubmit={handleGuardarDatos} className="perfil-card">
-                <h3><IconUser size={18} /> Datos personales y seguridad</h3>
+                <h3>
+                    <IconUser size={18} /> Datos personales y seguridad
+                </h3>
 
                 <div className="perfil-grid-campos">
                     <div className="form-group">
@@ -375,7 +475,9 @@ function MiPerfil({ onUsuarioActualizado }) {
 
                 <div className="perfil-grid-campos">
                     <div className="form-group">
-                        <label><IconLock size={15} /> Contraseña actual (solo si deseas cambiarla)</label>
+                        <label>
+                            <IconLock size={15} /> Contraseña actual (solo si deseas cambiarla)
+                        </label>
                         <input
                             type="password"
                             value={passwordActual}
@@ -410,13 +512,16 @@ function MiPerfil({ onUsuarioActualizado }) {
 
             {perfil.id_rol === 1 && (
                 <form onSubmit={handleGuardarColor} className="perfil-card">
-                    <h3><IconPalette size={18} /> Color de tema de {perfil.nombre_empresa}</h3>
+                    <h3>
+                        <IconPalette size={18} /> Color de tema de {perfil.nombre_empresa}
+                    </h3>
                     <div className="paleta-colores">
                         {PALETA_COLORES.map((item) => (
                             <button
                                 key={item.hex}
                                 type="button"
-                                className={`muestra-color ${colorTema.toLowerCase() === item.hex.toLowerCase() ? "activo" : ""}`}
+                                className={`muestra-color ${colorTema.toLowerCase() === item.hex.toLowerCase() ? "activo" : ""
+                                    }`}
                                 style={{ backgroundColor: item.hex }}
                                 onClick={() => setColorTema(item.hex)}
                                 title={item.nombre}

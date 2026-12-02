@@ -6,9 +6,13 @@ import {
   eliminarProducto,
 } from "../../services/productoService";
 import { obtenerCategorias } from "../../services/categoriaService";
+import { obtenerUrlAvatar } from "../../utils/temaEmpresa";
 import ModalProducto from "./modales/ModalProducto";
 import "../../styles/Productos.css";
 import Swal from "sweetalert2";
+
+const IMAGEN_POR_DEFECTO =
+  "https://placehold.co/150x150/fcfbff/6818a5?text=StockVelia";
 
 function obtenerUsuarioGuardado() {
   try {
@@ -16,6 +20,27 @@ function obtenerUsuarioGuardado() {
   } catch {
     return {};
   }
+}
+
+function escaparHTML(texto = "") {
+  return String(texto)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function manejarErrorImagen(e) {
+  if (e.currentTarget.src !== IMAGEN_POR_DEFECTO) {
+    e.currentTarget.src = IMAGEN_POR_DEFECTO;
+  }
+}
+
+function resolverImagenProducto(imagen) {
+  if (!imagen) return IMAGEN_POR_DEFECTO;
+  if (/^https?:\/\//i.test(imagen)) return imagen;
+  return obtenerUrlAvatar(imagen) || IMAGEN_POR_DEFECTO;
 }
 
 function Productos() {
@@ -34,37 +59,45 @@ function Productos() {
   const esAdmin = rolNumero === 1 || rolNumero === 2;
   const puedeCrearProducto = [1, 2, 3].includes(rolNumero);
 
-  const cargarDatos = useCallback(async (silencioso = false) => {
-    try {
-      const idEmpresa = usuario?.id_empresa;
-      if (!idEmpresa) return;
-      const [prodData, catData] = await Promise.all([
-        obtenerProductos(),
-        obtenerCategorias(),
-      ]);
-      const listaProd = Array.isArray(prodData) ? prodData : [];
-      const activos = listaProd.filter(
-        (p) =>
-          p.estado !== false &&
-          String(p.estado_producto || p.estado || "").toLowerCase() !== "inactivo" &&
-          String(p.estado_producto || p.estado || "").toLowerCase() !== "eliminado"
-      );
-      setProductos(activos);
-      setCategorias(Array.isArray(catData) ? catData : []);
-    } catch (error) {
-      if (!silencioso) {
-        console.error("Error al cargar datos de productos:", error);
+  const cargarDatos = useCallback(
+    async (silencioso = false) => {
+      try {
+        const idEmpresa = usuario?.id_empresa;
+        if (!idEmpresa) return;
+        const [prodData, catData] = await Promise.all([
+          obtenerProductos(),
+          obtenerCategorias(),
+        ]);
+        const listaProd = Array.isArray(prodData) ? prodData : [];
+        const activos = listaProd.filter((p) => {
+          const estadoActual = String(
+            p.estado_producto || p.estado || ""
+          ).toLowerCase();
+          return (
+            p.estado !== false &&
+            estadoActual !== "inactivo" &&
+            estadoActual !== "eliminado"
+          );
+        });
+        setProductos(activos);
+        setCategorias(Array.isArray(catData) ? catData : []);
+      } catch (error) {
+        if (!silencioso) {
+          console.error("Error al cargar datos de productos:", error);
+        }
       }
-    }
-  }, [usuario?.id_empresa]);
+    },
+    [usuario?.id_empresa]
+  );
 
   useEffect(() => {
     cargarDatos(false);
+    if (modalAbierto) return;
     const intervalo = setInterval(() => {
       cargarDatos(true);
     }, 15000);
     return () => clearInterval(intervalo);
-  }, [cargarDatos]);
+  }, [cargarDatos, modalAbierto]);
 
   const abrirModalCreacion = () => {
     if (!puedeCrearProducto) return;
@@ -190,25 +223,25 @@ function Productos() {
     );
     const nombreCategoria = categoriaEncontrada
       ? categoriaEncontrada.nombre
-      : p.categoria_nombre || "Sin categoría";
+      : p.nombre_categoria || p.categoria_nombre || "Sin categoría";
     Swal.fire({
-      title: p.nombre,
+      title: escaparHTML(p.nombre || ""),
       html: `
         <div style="text-align: left; font-size: 0.95rem; color: #333;">
-          <p><strong>Código:</strong> ${p.codigo}</p>
-          <p><strong>Categoría:</strong> ${nombreCategoria}</p>
-          <p><strong>Descripción:</strong> ${p.descripcion || "Sin descripción"}</p>
+          <p><strong>Código:</strong> ${escaparHTML(p.codigo || "")}</p>
+          <p><strong>Categoría:</strong> ${escaparHTML(nombreCategoria)}</p>
+          <p><strong>Descripción:</strong> ${escaparHTML(
+            p.descripcion || "Sin descripción"
+          )}</p>
           <p><strong>Precio:</strong> $${Number(p.precio || 0).toLocaleString()}</p>
-          <p><strong>Stock actual:</strong> ${p.stock}</p>
-          <p><strong>Stock mínimo:</strong> ${p.stock_minimo ?? 5}</p>
+          <p><strong>Stock actual:</strong> ${Number(p.stock ?? 0)}</p>
+          <p><strong>Stock mínimo:</strong> ${Number(p.stock_minimo ?? 5)}</p>
         </div>
       `,
-      imageUrl:
-        p.imagen ||
-        "https://placehold.co/200x200/fcfbff/6818a5?text=StockVelia",
+      imageUrl: resolverImagenProducto(p.imagen),
       imageWidth: 150,
       imageHeight: 150,
-      imageAlt: p.nombre,
+      imageAlt: p.nombre || "Producto",
       confirmButtonText: "Cerrar",
       confirmButtonColor: "#5e059e",
     });
@@ -276,7 +309,6 @@ function Productos() {
           </button>
         )}
       </div>
-
       <div
         style={{
           display: "flex",
@@ -361,7 +393,6 @@ function Productos() {
           Limpiar filtros
         </button>
       </div>
-
       <div className="products-cards-container">
         {productosFiltrados.length === 0 ? (
           <p style={{ padding: "20px", color: "#6b7280" }}>
@@ -376,11 +407,9 @@ function Productos() {
                 <div className="product-card" key={p.id_producto}>
                   <div className="product-image-box">
                     <img
-                      src={
-                        p.imagen ||
-                        "https://placehold.co/150x150/fcfbff/6818a5?text=StockVelia"
-                      }
-                      alt={p.nombre}
+                      src={resolverImagenProducto(p.imagen)}
+                      alt={p.nombre || "Producto"}
+                      onError={manejarErrorImagen}
                     />
                     <span className={`stock-badge ${esBajoStock ? "low" : ""}`}>
                       {esBajoStock
@@ -433,7 +462,6 @@ function Productos() {
           </div>
         )}
       </div>
-
       <ModalProducto
         isOpen={modalAbierto}
         onClose={() => {

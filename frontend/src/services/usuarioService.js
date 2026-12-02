@@ -16,7 +16,15 @@ export const actualizarUsuario = async (id, datos) => {
 };
 
 export const cambiarEstadoUsuario = async (id, estado) => {
-  const response = await API.patch(`/usuarios/${id}/estado`, { estado });
+  const estadoNormalizado =
+    typeof estado === "boolean"
+      ? estado
+        ? "ACTIVO"
+        : "INACTIVO"
+      : String(estado || "").trim().toUpperCase();
+  const response = await API.patch(`/usuarios/${id}/estado`, {
+    estado: estadoNormalizado,
+  });
   return response.data;
 };
 
