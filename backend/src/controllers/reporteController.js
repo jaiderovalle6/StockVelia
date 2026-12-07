@@ -8,46 +8,57 @@ function construirResumenEvento(row) {
   const actor = row.usuario_nombre || "Usuario del sistema";
 
   if (tabla === "productos") {
-    const nombreProd = nue.nombre || ant.nombre || `Producto #${row.registro_id || ""}`;
+    const nombreProd =
+      nue.nombre || ant.nombre || `Producto #${row.registro_id || ""}`;
     const codProd = nue.codigo || ant.codigo || "N/A";
 
     if (accion === "CREAR") {
       return `${actor} creó el producto "${nombreProd}" (${codProd}) con stock inicial de ${Number(nue.stock ?? 0)} un.`;
     }
+
     if (accion === "ACTUALIZAR") {
       const cambios = [];
+
       if (ant.nombre !== nue.nombre && nue.nombre) {
         cambios.push(`nombre "${ant.nombre || "-"}" -> "${nue.nombre}"`);
       }
+
       if (Number(ant.precio) !== Number(nue.precio)) {
         cambios.push(
           `precio $${Number(ant.precio || 0).toLocaleString()} -> $${Number(nue.precio || 0).toLocaleString()}`
         );
       }
+
       if (Number(ant.stock_minimo) !== Number(nue.stock_minimo)) {
         cambios.push(
           `stock mín. ${ant.stock_minimo ?? "-"} -> ${nue.stock_minimo ?? "-"}`
         );
       }
+
       return cambios.length > 0
         ? `${actor} editó "${nombreProd}" (${codProd}): ${cambios.join(", ")}`
         : `${actor} editó el producto "${nombreProd}" (${codProd})`;
     }
+
     if (accion === "ELIMINAR_LOGICO") {
       return `${actor} dio de baja el producto "${nombreProd}" (${codProd})`;
     }
   }
 
   if (tabla === "categorias") {
-    const nombreCat = nue.nombre || ant.nombre || `Categoría #${row.registro_id || ""}`;
+    const nombreCat =
+      nue.nombre || ant.nombre || `Categoría #${row.registro_id || ""}`;
+
     if (accion === "CREAR") {
       return `${actor} creó la categoría "${nombreCat}"`;
     }
+
     if (accion === "ACTUALIZAR") {
       return ant.nombre && ant.nombre !== nombreCat
         ? `${actor} renombró categoría "${ant.nombre}" -> "${nombreCat}"`
         : `${actor} editó la categoría "${nombreCat}"`;
     }
+
     if (accion === "ELIMINAR") {
       return `${actor} eliminó la categoría "${nombreCat}"`;
     }
@@ -55,13 +66,20 @@ function construirResumenEvento(row) {
 
   if (tabla === "usuario") {
     const refUsr =
-      nue.nombre || ant.nombre || nue.correo || ant.correo || `Usuario #${row.registro_id || ""}`;
+      nue.nombre ||
+      ant.nombre ||
+      nue.correo ||
+      ant.correo ||
+      `Usuario #${row.registro_id || ""}`;
+
     if (accion === "CREAR_USUARIO") {
       return `${actor} registró al usuario "${refUsr}"`;
     }
+
     if (accion === "EDITAR_USUARIO") {
       return `${actor} editó al usuario "${refUsr}"`;
     }
+
     if (accion.startsWith("ESTADO_")) {
       const estadoNuevo = nue.estado || accion.replace("ESTADO_", "");
       return `${actor} cambió a ${refUsr} a estado ${estadoNuevo}`;
@@ -112,6 +130,7 @@ export const obtenerReporteInventario = async (req, res) => {
     return res.json(rows);
   } catch (error) {
     console.error("Error al obtener reporte de inventario:", error.message);
+
     return res
       .status(500)
       .json({ error: "Error al obtener reporte de inventario" });
@@ -158,18 +177,22 @@ export const obtenerReporteMovimientos = async (req, res) => {
 
     const filasMovimientos = movimientosRes.rows.map((m) => ({
       ...m,
-      cantidad: `${Number(m.cantidad || 0)} un.`,
+      cantidad: Number(m.cantidad || 0),
+      cantidad_formateada: `${Number(m.cantidad || 0)} un.`,
       motivo: `${m.usuario_nombre || "Usuario del sistema"} registró ${String(
         m.tipo || ""
-      ).toLowerCase()} de ${Number(m.cantidad || 0)} un. en "${m.producto_nombre
-        }" (${m.motivo || "Movimiento"})`,
+      ).toLowerCase()} de ${Number(m.cantidad || 0)} un. en "${
+        m.producto_nombre
+      }" (${m.motivo || "Movimiento"})`,
     }));
 
     let eventosAuditoria = [];
+
     try {
       const auditoriaRes = await pool.query(
         `SELECT
            a.id_auditoria,
+           a.fecha,
            a.tabla_afectada,
            a.accion,
            a.registro_id,
@@ -191,10 +214,13 @@ export const obtenerReporteMovimientos = async (req, res) => {
         const ant = row.valores_anteriores || {};
 
         let elemento = `Registro #${row.registro_id || ""}`;
+
         if (tabla === "productos") {
-          elemento = nue.nombre || ant.nombre || `Producto #${row.registro_id || ""}`;
+          elemento =
+            nue.nombre || ant.nombre || `Producto #${row.registro_id || ""}`;
         } else if (tabla === "categorias") {
-          elemento = nue.nombre || ant.nombre || `Categoría #${row.registro_id || ""}`;
+          elemento =
+            nue.nombre || ant.nombre || `Categoría #${row.registro_id || ""}`;
         } else if (tabla === "usuario") {
           elemento =
             nue.nombre ||
@@ -213,7 +239,7 @@ export const obtenerReporteMovimientos = async (req, res) => {
 
         return {
           id_movimiento: `aud-${row.id_auditoria}`,
-          fecha: new Date().toISOString(),
+          fecha: row.fecha,
           tipo: etiquetaTipo,
           codigo_producto:
             tabla === "productos"
@@ -223,7 +249,8 @@ export const obtenerReporteMovimientos = async (req, res) => {
                 : "USR",
           producto_nombre: elemento,
           motivo: construirResumenEvento(row),
-          cantidad: "—",
+          cantidad: null,
+          cantidad_formateada: "—",
           observacion: row.descripcion || "",
           justificacion: null,
           usuario_nombre: row.usuario_nombre || "Usuario del sistema",
@@ -236,9 +263,16 @@ export const obtenerReporteMovimientos = async (req, res) => {
       );
     }
 
-    return res.json([...filasMovimientos, ...eventosAuditoria]);
+    const historialCompleto = [...filasMovimientos, ...eventosAuditoria];
+
+    historialCompleto.sort(
+      (a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime()
+    );
+
+    return res.json(historialCompleto);
   } catch (error) {
     console.error("Error al obtener historial de movimientos:", error.message);
+
     return res
       .status(500)
       .json({ error: "Error al obtener historial de movimientos" });

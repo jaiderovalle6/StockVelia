@@ -54,7 +54,9 @@ function Movimientos() {
       <div className="seccion-header-flex">
         <div>
           <h2>Movimientos de Inventario</h2>
-          <p>Historial en tiempo real de entradas, salidas y motivos registrados</p>
+          <p>
+            Historial en tiempo real de entradas, salidas y motivos registrados
+          </p>
         </div>
         <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
           <div className="busqueda-contenedor">
@@ -123,7 +125,10 @@ function Movimientos() {
                       {m.nombre_producto || "Producto eliminado"}
                     </td>
                     <td>{m.motivo}</td>
-                    <td>{m.cantidad} un.</td>
+                    <td>
+                      {m.cantidad_formateada ??
+                        (m.cantidad == null ? "—" : `${m.cantidad} un.`)}
+                    </td>
                     <td>{m.nombre_usuario || "Usuario del sistema"}</td>
                     <td className="texto-observacion">
                       {m.observacion || "Sin observaciones"}
