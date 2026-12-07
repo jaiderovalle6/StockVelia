@@ -20,7 +20,12 @@ function ModalUsuario({
         setNombre(usuarioAEditar.nombre || "");
         setCorreo(usuarioAEditar.correo || "");
         setTelefono(usuarioAEditar.telefono || "");
-        setIdRol(String(usuarioAEditar.id_rol || 3));
+        const rolInicial = esPropietario
+          ? Number(usuarioAEditar.id_rol) === 2
+            ? "2"
+            : "3"
+          : "3";
+        setIdRol(rolInicial);
         setPassword("");
       } else {
         setNombre("");
@@ -30,17 +35,17 @@ function ModalUsuario({
         setPassword("");
       }
     }
-  }, [isOpen, usuarioAEditar]);
+  }, [isOpen, usuarioAEditar, esPropietario]);
 
   if (!isOpen) return null;
 
   const esEdicion = Boolean(usuarioAEditar);
-  const estaInactivo = esEdicion && usuarioAEditar.estado === false;
+  const estadoActual = String(usuarioAEditar?.estado || "ACTIVO").toUpperCase();
+  const estaInactivo = esEdicion && estadoActual !== "ACTIVO";
 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (estaInactivo) return;
-
     onGuardar({
       nombre: nombre.trim(),
       correo: correo.trim().toLowerCase(),
@@ -59,7 +64,6 @@ function ModalUsuario({
             ×
           </button>
         </div>
-
         {estaInactivo && (
           <div
             style={{
@@ -75,7 +79,6 @@ function ModalUsuario({
             primero para poder editar sus datos.
           </div>
         )}
-
         <form onSubmit={handleSubmit} className="modal-form">
           <div className="modal-grupo-input">
             <label>Nombre completo</label>
@@ -88,7 +91,6 @@ function ModalUsuario({
               required
             />
           </div>
-
           <div className="modal-grupo-input">
             <label>Correo electrónico</label>
             <input
@@ -100,7 +102,6 @@ function ModalUsuario({
               required
             />
           </div>
-
           <div className="modal-grupo-input">
             <label>Teléfono (Opcional)</label>
             <input
@@ -111,7 +112,6 @@ function ModalUsuario({
               disabled={estaInactivo}
             />
           </div>
-
           <div className="modal-grupo-input">
             <label>Rol asignado</label>
             <select
@@ -130,7 +130,6 @@ function ModalUsuario({
               </small>
             )}
           </div>
-
           {!esEdicion && (
             <div className="modal-grupo-input">
               <label>Contraseña inicial</label>
@@ -143,7 +142,6 @@ function ModalUsuario({
               />
             </div>
           )}
-
           <div className="modal-botones">
             <button type="button" className="btn-cancelar" onClick={onClose}>
               Cancelar

@@ -9,11 +9,11 @@ import { registrarAuditoria } from "../config/auditoriaService.js";
 const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{6,}$/;
 const colorHexRegex = /^#[0-9A-Fa-f]{6}$/;
 
-async function obtenerEmpresasDeUsuario(idUsuario) {
-  const result = await pool.query(
+async function obtenerEmpresasDeUsuario(idUsuario, db = pool) {
+  const result = await db.query(
     `SELECT e.id_empresa, e.nombre AS nombre_empresa, e.color_tema
-     FROM empresa e
-     INNER JOIN usuario_empresa ue ON e.id_empresa = ue.id_empresa
+     FROM public.empresa e
+     INNER JOIN public.usuario_empresa ue ON e.id_empresa = ue.id_empresa
      WHERE ue.id_usuario = $1 AND e.estado = TRUE
      ORDER BY e.id_empresa ASC`,
     [idUsuario]
@@ -32,7 +32,9 @@ export const registrarEmpresaYUsuario = async (req, res) => {
   } = req.body;
 
   if (!nombre_empresa || !email || !password) {
-    return res.status(400).json({ error: "Nombre de empresa, correo y contraseña son obligatorios." });
+    return res
+      .status(400)
+      .json({ error: "Nombre de empresa, correo y contraseña son obligatorios." });
   }
 
   if (!passwordRegex.test(password)) {
@@ -47,45 +49,57 @@ export const registrarEmpresaYUsuario = async (req, res) => {
       ? color_tema.trim().toUpperCase()
       : "#6D28D9";
   const correoNormalizado = email.trim().toLowerCase();
+  const nombreEmpresaLimpio = nombre_empresa.trim();
 
+  const client = await pool.connect();
   try {
-    const usuarioQuery = await pool.query(
-      "SELECT * FROM usuario WHERE correo = $1 LIMIT 1",
+    await client.query("BEGIN");
+
+    const usuarioQuery = await client.query(
+      "SELECT * FROM public.usuario WHERE correo = $1 LIMIT 1",
       [correoNormalizado]
     );
 
     if (usuarioQuery.rows.length > 0) {
       const usuarioExistente = usuarioQuery.rows[0];
       if (usuarioExistente.estado !== "ACTIVO") {
+        await client.query("ROLLBACK");
         return res.status(403).json({
-          error: "Esta cuenta está suspendida o inactiva. No es posible asociar nuevas empresas.",
+          error:
+            "Esta cuenta está suspendida o inactiva. No es posible asociar nuevas empresas.",
         });
       }
       if (Number(usuarioExistente.id_rol) !== 1) {
+        await client.query("ROLLBACK");
         return res.status(403).json({
-          error: "Solo un usuario con rol Propietario puede registrar múltiples empresas.",
+          error:
+            "Solo un usuario con rol Propietario puede registrar múltiples empresas.",
         });
       }
-
-      const passwordValida = await bcrypt.compare(password, usuarioExistente.password);
+      const passwordValida = await bcrypt.compare(
+        password,
+        usuarioExistente.password
+      );
       if (!passwordValida) {
+        await client.query("ROLLBACK");
         return res.status(401).json({
-          error: "Este correo ya está registrado. Ingresa tu contraseña actual para vincular la nueva empresa.",
+          error:
+            "Este correo ya está registrado. Ingresa tu contraseña actual para vincular la nueva empresa.",
         });
       }
 
-      const nuevaEmpresa = await pool.query(
-        "INSERT INTO empresa (nombre, correo, color_tema) VALUES ($1, $2, $3) RETURNING id_empresa, nombre, color_tema",
-        [nombre_empresa.trim(), correoNormalizado, colorLimpio]
+      const nuevaEmpresa = await client.query(
+        "INSERT INTO public.empresa (nombre, correo, color_tema) VALUES ($1, $2, $3) RETURNING id_empresa, nombre, color_tema",
+        [nombreEmpresaLimpio, correoNormalizado, colorLimpio]
       );
       const idEmpresa = nuevaEmpresa.rows[0].id_empresa;
 
-      await pool.query(
-        "INSERT INTO usuario_empresa (id_usuario, id_empresa) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+      await client.query(
+        "INSERT INTO public.usuario_empresa (id_usuario, id_empresa) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         [usuarioExistente.id_usuario, idEmpresa]
       );
-      await pool.query(
-        "UPDATE usuario SET id_empresa = COALESCE(id_empresa, $1) WHERE id_usuario = $2",
+      await client.query(
+        "UPDATE public.usuario SET id_empresa = $1 WHERE id_usuario = $2",
         [idEmpresa, usuarioExistente.id_usuario]
       );
 
@@ -94,10 +108,20 @@ export const registrarEmpresaYUsuario = async (req, res) => {
         "empresa",
         "CREAR_EMPRESA_ADICIONAL",
         idEmpresa,
-        `Se vinculó la nueva empresa "${nombre_empresa.trim()}" al propietario.`
+        `Se vinculó la nueva empresa "${nombreEmpresaLimpio}" al propietario.`,
+        idEmpresa,
+        null,
+        nuevaEmpresa.rows[0],
+        client
       );
 
-      const empresasDisponibles = await obtenerEmpresasDeUsuario(usuarioExistente.id_usuario);
+      const empresasDisponibles = await obtenerEmpresasDeUsuario(
+        usuarioExistente.id_usuario,
+        client
+      );
+
+      await client.query("COMMIT");
+
       const token = jwt.sign(
         {
           id_usuario: usuarioExistente.id_usuario,
@@ -127,29 +151,35 @@ export const registrarEmpresaYUsuario = async (req, res) => {
     }
 
     if (!nombre_usuario) {
-      return res.status(400).json({ error: "El nombre del usuario es obligatorio." });
+      await client.query("ROLLBACK");
+      return res
+        .status(400)
+        .json({ error: "El nombre del usuario es obligatorio." });
     }
 
     const salt = await bcrypt.genSalt(10);
     const passwordEncriptada = await bcrypt.hash(password, salt);
 
-    const nuevaEmpresa = await pool.query(
-      "INSERT INTO empresa (nombre, correo, color_tema) VALUES ($1, $2, $3) RETURNING id_empresa, nombre, color_tema",
-      [nombre_empresa.trim(), correoNormalizado, colorLimpio]
+    const nuevaEmpresa = await client.query(
+      "INSERT INTO public.empresa (nombre, correo, color_tema) VALUES ($1, $2, $3) RETURNING id_empresa, nombre, color_tema",
+      [nombreEmpresaLimpio, correoNormalizado, colorLimpio]
     );
     const idEmpresa = nuevaEmpresa.rows[0].id_empresa;
 
-    const nombreCompletoUsuario = `${nombre_usuario} ${apellido_usuario || ""}`.trim();
-    const nuevoUsuario = await pool.query(
-      `INSERT INTO usuario (id_empresa, id_rol, nombre, correo, password, estado)
+    const nombreCompletoUsuario = `${nombre_usuario} ${
+      apellido_usuario || ""
+    }`.trim();
+
+    const nuevoUsuario = await client.query(
+      `INSERT INTO public.usuario (id_empresa, id_rol, nombre, correo, password, estado)
        VALUES ($1, $2, $3, $4, $5, 'ACTIVO')
        RETURNING id_usuario, id_empresa, id_rol, nombre, correo, telefono, foto_perfil`,
       [idEmpresa, 1, nombreCompletoUsuario, correoNormalizado, passwordEncriptada]
     );
     const usuarioCreado = nuevoUsuario.rows[0];
 
-    await pool.query(
-      "INSERT INTO usuario_empresa (id_usuario, id_empresa) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    await client.query(
+      "INSERT INTO public.usuario_empresa (id_usuario, id_empresa) VALUES ($1, $2) ON CONFLICT DO NOTHING",
       [usuarioCreado.id_usuario, idEmpresa]
     );
 
@@ -158,10 +188,20 @@ export const registrarEmpresaYUsuario = async (req, res) => {
       "empresa/usuario",
       "REGISTRO",
       idEmpresa,
-      `Se registró la empresa ${nombre_empresa.trim()} y se asoció al usuario.`
+      `Se registró la empresa ${nombreEmpresaLimpio} y se asoció al usuario.`,
+      idEmpresa,
+      null,
+      { empresa: nuevaEmpresa.rows[0], id_usuario: usuarioCreado.id_usuario },
+      client
     );
 
-    const empresasDisponibles = await obtenerEmpresasDeUsuario(usuarioCreado.id_usuario);
+    const empresasDisponibles = await obtenerEmpresasDeUsuario(
+      usuarioCreado.id_usuario,
+      client
+    );
+
+    await client.query("COMMIT");
+
     const token = jwt.sign(
       {
         id_usuario: usuarioCreado.id_usuario,
@@ -172,7 +212,7 @@ export const registrarEmpresaYUsuario = async (req, res) => {
       { expiresIn: "2h" }
     );
 
-    res.status(201).json({
+    return res.status(201).json({
       mensaje: "Empresa registrada y asociada con éxito.",
       token,
       usuario: {
@@ -189,8 +229,18 @@ export const registrarEmpresaYUsuario = async (req, res) => {
       },
     });
   } catch (error) {
+    await client.query("ROLLBACK");
+    if (error.code === "23505") {
+      return res.status(409).json({
+        error: "Ya existe un registro duplicado con esos datos.",
+      });
+    }
     console.error("Error en el registro:", error.message);
-    res.status(500).json({ error: "Error interno del servidor al registrar." });
+    return res
+      .status(500)
+      .json({ error: "Error interno del servidor al registrar." });
+  } finally {
+    client.release();
   }
 };
 
@@ -202,11 +252,14 @@ export const loginUsuario = async (req, res) => {
 
   try {
     const resultado = await pool.query(
-      "SELECT * FROM usuario WHERE correo = $1 LIMIT 1",
+      "SELECT * FROM public.usuario WHERE correo = $1 LIMIT 1",
       [correo.trim().toLowerCase()]
     );
+
     if (resultado.rows.length === 0) {
-      return res.status(404).json({ error: "El correo electrónico no está registrado." });
+      return res
+        .status(404)
+        .json({ error: "El correo electrónico no está registrado." });
     }
 
     const usuario = resultado.rows[0];
@@ -220,7 +273,9 @@ export const loginUsuario = async (req, res) => {
     }
 
     if (usuario.bloqueo_hasta && new Date(usuario.bloqueo_hasta) > new Date()) {
-      return res.status(423).json({ error: "Cuenta bloqueada temporalmente." });
+      return res
+        .status(423)
+        .json({ error: "Cuenta bloqueada temporalmente." });
     }
 
     const passwordValida = await bcrypt.compare(password, usuario.password);
@@ -229,39 +284,44 @@ export const loginUsuario = async (req, res) => {
       if (nuevosIntentos >= 5) {
         const tiempoBloqueo = new Date(Date.now() + 15 * 60 * 1000);
         await pool.query(
-          "UPDATE usuario SET intentos_fallidos = $1, bloqueo_hasta = $2 WHERE id_usuario = $3",
+          "UPDATE public.usuario SET intentos_fallidos = $1, bloqueo_hasta = $2 WHERE id_usuario = $3",
           [nuevosIntentos, tiempoBloqueo, usuario.id_usuario]
         );
-        return res.status(423).json({ error: "Demasiados intentos fallidos. Cuenta bloqueada." });
-      } else {
-        await pool.query(
-          "UPDATE usuario SET intentos_fallidos = $1 WHERE id_usuario = $2",
-          [nuevosIntentos, usuario.id_usuario]
-        );
-        return res.status(401).json({ error: "Contraseña incorrecta." });
+        return res
+          .status(423)
+          .json({ error: "Demasiados intentos fallidos. Cuenta bloqueada." });
       }
+      await pool.query(
+        "UPDATE public.usuario SET intentos_fallidos = $1 WHERE id_usuario = $2",
+        [nuevosIntentos, usuario.id_usuario]
+      );
+      return res.status(401).json({ error: "Contraseña incorrecta." });
     }
 
     await pool.query(
-      "UPDATE usuario SET intentos_fallidos = 0, bloqueo_hasta = NULL WHERE id_usuario = $1",
+      "UPDATE public.usuario SET intentos_fallidos = 0, bloqueo_hasta = NULL WHERE id_usuario = $1",
       [usuario.id_usuario]
     );
 
     const empresas = await obtenerEmpresasDeUsuario(usuario.id_usuario);
-    const empresaPreferida = empresas.find((e) => Number(e.id_empresa) === Number(usuario.id_empresa));
+    const empresaPreferida = empresas.find(
+      (e) => Number(e.id_empresa) === Number(usuario.id_empresa)
+    );
     const empresaActivaId = empresaPreferida
       ? empresaPreferida.id_empresa
       : empresas.length > 0
         ? empresas[0].id_empresa
         : usuario.id_empresa;
-    const empresaActualObj = empresas.find((e) => Number(e.id_empresa) === Number(empresaActivaId));
 
+    const empresaActualObj = empresas.find(
+      (e) => Number(e.id_empresa) === Number(empresaActivaId)
+    );
     let nombreEmpresaActiva = empresaActualObj?.nombre_empresa || "StockVelia";
     let colorTemaActivo = empresaActualObj?.color_tema || "#6D28D9";
 
     if (!empresaActualObj && empresaActivaId) {
       const empFallback = await pool.query(
-        "SELECT nombre, color_tema FROM empresa WHERE id_empresa = $1 LIMIT 1",
+        "SELECT nombre, color_tema FROM public.empresa WHERE id_empresa = $1 LIMIT 1",
         [empresaActivaId]
       );
       if (empFallback.rows.length > 0) {
@@ -284,11 +344,12 @@ export const loginUsuario = async (req, res) => {
       usuario.id_usuario,
       "usuario",
       "LOGIN",
-      empresaActivaId,
-      "Inicio de sesión exitoso."
+      usuario.id_usuario,
+      "Inicio de sesión exitoso.",
+      empresaActivaId
     );
 
-    res.json({
+    return res.json({
       mensaje: "Inicio de sesión exitoso.",
       token,
       usuario: {
@@ -307,33 +368,47 @@ export const loginUsuario = async (req, res) => {
     });
   } catch (error) {
     console.error("Error en el login:", error.message);
-    res.status(500).json({ error: "Error interno del servidor al iniciar sesión." });
+    return res
+      .status(500)
+      .json({ error: "Error interno del servidor al iniciar sesión." });
   }
 };
 
 export const cambiarEmpresaActiva = async (req, res) => {
   const { id_empresa } = req.body;
   const id_usuario = req.usuario.id_usuario;
+  const empresaIdNum = Number(id_empresa);
+
+  if (!empresaIdNum || Number.isNaN(empresaIdNum)) {
+    return res.status(400).json({ error: "ID de empresa no válido." });
+  }
 
   try {
     const pertenece = await pool.query(
       `SELECT e.id_empresa, e.nombre, e.color_tema
-       FROM usuario_empresa ue
-       INNER JOIN empresa e ON ue.id_empresa = e.id_empresa
+       FROM public.usuario_empresa ue
+       INNER JOIN public.empresa e ON ue.id_empresa = e.id_empresa
        WHERE ue.id_usuario = $1 AND ue.id_empresa = $2 AND e.estado = TRUE`,
-      [id_usuario, id_empresa]
+      [id_usuario, empresaIdNum]
     );
 
     if (pertenece.rows.length === 0) {
-      return res.status(403).json({ error: "No tienes permiso para acceder a esta empresa." });
+      return res
+        .status(403)
+        .json({ error: "No tienes permiso para acceder a esta empresa." });
     }
 
     const empresaNueva = pertenece.rows[0];
     const usuarioQuery = await pool.query(
-      "SELECT id_usuario, id_rol FROM usuario WHERE id_usuario = $1 LIMIT 1",
+      "SELECT id_usuario, id_rol FROM public.usuario WHERE id_usuario = $1 LIMIT 1",
       [id_usuario]
     );
     const usuario = usuarioQuery.rows[0];
+
+    await pool.query(
+      "UPDATE public.usuario SET id_empresa = $1 WHERE id_usuario = $2",
+      [empresaIdNum, id_usuario]
+    );
 
     const token = jwt.sign(
       {
@@ -345,7 +420,16 @@ export const cambiarEmpresaActiva = async (req, res) => {
       { expiresIn: "2h" }
     );
 
-    res.json({
+    await registrarAuditoria(
+      id_usuario,
+      "usuario",
+      "CAMBIAR_EMPRESA",
+      Number(empresaNueva.id_empresa),
+      `Cambió empresa activa a "${empresaNueva.nombre}".`,
+      Number(empresaNueva.id_empresa)
+    );
+
+    return res.json({
       mensaje: "Empresa cambiada con éxito.",
       token,
       id_empresa: Number(empresaNueva.id_empresa),
@@ -354,32 +438,41 @@ export const cambiarEmpresaActiva = async (req, res) => {
     });
   } catch (error) {
     console.error("Error al cambiar de empresa:", error.message);
-    res.status(500).json({ error: "Error interno al cambiar de empresa." });
+    return res
+      .status(500)
+      .json({ error: "Error interno al cambiar de empresa." });
   }
 };
 
 export const solicitarRecuperacion = async (req, res) => {
   const { correo } = req.body;
   if (!correo) {
-    return res.status(400).json({ error: "El correo electrónico es obligatorio." });
+    return res
+      .status(400)
+      .json({ error: "El correo electrónico es obligatorio." });
   }
-
   const correoNormalizado = correo.trim().toLowerCase();
+
   try {
     const usuarioExiste = await pool.query(
-      "SELECT 1 FROM usuario WHERE correo = $1 LIMIT 1",
+      "SELECT 1 FROM public.usuario WHERE correo = $1 LIMIT 1",
       [correoNormalizado]
     );
     if (usuarioExiste.rows.length === 0) {
-      return res.status(404).json({ error: "El correo electrónico no está registrado." });
+      return res
+        .status(404)
+        .json({ error: "El correo electrónico no está registrado." });
     }
 
     const codigo = crypto.randomInt(100000, 1000000).toString();
     const expiraEn = new Date(Date.now() + 15 * 60 * 1000);
 
-    await pool.query("DELETE FROM codigos_recuperacion WHERE correo = $1", [correoNormalizado]);
     await pool.query(
-      "INSERT INTO codigos_recuperacion (correo, codigo, expira_en) VALUES ($1, $2, $3)",
+      "DELETE FROM public.codigos_recuperacion WHERE correo = $1 OR expira_en < CURRENT_TIMESTAMP",
+      [correoNormalizado]
+    );
+    await pool.query(
+      "INSERT INTO public.codigos_recuperacion (correo, codigo, expira_en) VALUES ($1, $2, $3)",
       [correoNormalizado, codigo, expiraEn]
     );
 
@@ -389,21 +482,26 @@ export const solicitarRecuperacion = async (req, res) => {
       subject: "Código de recuperación de contraseña - StockVelia",
       html: plantillaRecuperacion(codigo),
     };
-
     await transporter.sendMail(opcionesCorreo);
-    res.json({ mensaje: "Código de verificación enviado al correo electrónico." });
+
+    return res.json({
+      mensaje: "Código de verificación enviado al correo electrónico.",
+    });
   } catch (error) {
     console.error("Error al solicitar recuperación:", error.message);
-    res.status(500).json({ error: "Error al enviar el código de recuperación." });
+    return res
+      .status(500)
+      .json({ error: "Error al enviar el código de recuperación." });
   }
 };
 
 export const restablecerPassword = async (req, res) => {
   const { correo, codigo, nuevaPassword } = req.body;
   if (!correo || !codigo || !nuevaPassword) {
-    return res.status(400).json({ error: "Todos los campos son obligatorios." });
+    return res
+      .status(400)
+      .json({ error: "Todos los campos son obligatorios." });
   }
-
   if (!passwordRegex.test(nuevaPassword)) {
     return res.status(400).json({
       error:
@@ -412,48 +510,70 @@ export const restablecerPassword = async (req, res) => {
   }
 
   const correoNormalizado = correo.trim().toLowerCase();
+
   try {
     const resultadoCodigo = await pool.query(
-      "SELECT * FROM codigos_recuperacion WHERE correo = $1",
+      "SELECT * FROM public.codigos_recuperacion WHERE correo = $1",
       [correoNormalizado]
     );
     if (resultadoCodigo.rows.length === 0) {
-      return res.status(400).json({ error: "No hay una solicitud de recuperación activa o el código expiró." });
+      return res.status(400).json({
+        error:
+          "No hay una solicitud de recuperación activa o el código expiró.",
+      });
     }
 
     const registroCodigo = resultadoCodigo.rows[0];
     if (new Date(registroCodigo.expira_en) < new Date()) {
-      await pool.query("DELETE FROM codigos_recuperacion WHERE correo = $1", [correoNormalizado]);
-      return res.status(400).json({ error: "El código de verificación ha expirado." });
+      await pool.query(
+        "DELETE FROM public.codigos_recuperacion WHERE correo = $1",
+        [correoNormalizado]
+      );
+      return res
+        .status(400)
+        .json({ error: "El código de verificación ha expirado." });
     }
 
     if (registroCodigo.codigo !== String(codigo).trim()) {
-      await pool.query("DELETE FROM codigos_recuperacion WHERE correo = $1", [correoNormalizado]);
-      return res.status(400).json({ error: "Código incorrecto. Por seguridad, solicita uno nuevo." });
+      await pool.query(
+        "DELETE FROM public.codigos_recuperacion WHERE correo = $1",
+        [correoNormalizado]
+      );
+      return res.status(400).json({
+        error: "Código incorrecto. Por seguridad, solicita uno nuevo.",
+      });
     }
 
     const salt = await bcrypt.genSalt(10);
     const passwordEncriptada = await bcrypt.hash(nuevaPassword, salt);
 
     await pool.query(
-      "UPDATE usuario SET password = $1, intentos_fallidos = 0, bloqueo_hasta = NULL WHERE correo = $2",
+      "UPDATE public.usuario SET password = $1, intentos_fallidos = 0, bloqueo_hasta = NULL WHERE correo = $2",
       [passwordEncriptada, correoNormalizado]
     );
-    await pool.query("DELETE FROM codigos_recuperacion WHERE correo = $1", [correoNormalizado]);
+    await pool.query(
+      "DELETE FROM public.codigos_recuperacion WHERE correo = $1",
+      [correoNormalizado]
+    );
 
-    res.json({ mensaje: "Contraseña restablecida con éxito." });
+    return res.json({ mensaje: "Contraseña restablecida con éxito." });
   } catch (error) {
     console.error("Error al restablecer contraseña:", error.message);
-    res.status(500).json({ error: "Error interno del servidor al cambiar la contraseña." });
+    return res.status(500).json({
+      error: "Error interno del servidor al cambiar la contraseña.",
+    });
   }
 };
 
 export const logoutUsuario = async (req, res) => {
   try {
     const tokenHeader = req.header("Authorization");
-    const token = (
-      tokenHeader.startsWith("Bearer ") ? tokenHeader.slice(7) : tokenHeader
-    ).trim();
+
+    if (!tokenHeader || !tokenHeader.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "Token no proporcionado." });
+    }
+
+    const token = tokenHeader.slice(7).trim();
 
     const decoded = req.usuario;
     const fechaExpiracion = decoded.exp
@@ -462,14 +582,14 @@ export const logoutUsuario = async (req, res) => {
 
     const existe = await pool.query(
       `SELECT 1 FROM tokens_blacklist WHERE token = $1 LIMIT 1`,
-      [token],
+      [token]
     );
 
     if (existe.rows.length === 0) {
       await pool.query(
         `INSERT INTO tokens_blacklist (token, fecha_expiracion)
          VALUES ($1, $2)`,
-        [token, fechaExpiracion],
+        [token, fechaExpiracion]
       );
     }
 

@@ -44,11 +44,9 @@ function ModalMovimiento({ isOpen, onClose, onMovimientoExitoso }) {
   const productoSeleccionado = productos.find(
     (p) => Number(p.id_producto) === Number(formData.id_producto)
   );
-
   const esOperacionSalida = ["Salida", "Venta", "Baja"].includes(
     formData.tipo_movimiento
   );
-
   const esBajaODano =
     formData.tipo_movimiento === "Baja" ||
     /baja|dañ|merma|vencid|obsolet/i.test(formData.motivo || "");
@@ -70,15 +68,22 @@ function ModalMovimiento({ isOpen, onClose, onMovimientoExitoso }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (cargando) return;
     setError(null);
 
     const cantidadNum = Number(formData.cantidad);
     const motivoLimpio = formData.motivo.trim();
     const observacionLimpia = formData.observacion.trim();
 
-    if (!formData.id_producto || !motivoLimpio || cantidadNum <= 0 || Number.isNaN(cantidadNum)) {
+    if (
+      !formData.id_producto ||
+      !motivoLimpio ||
+      cantidadNum <= 0 ||
+      Number.isNaN(cantidadNum) ||
+      !Number.isInteger(cantidadNum)
+    ) {
       setError(
-        "Debes seleccionar un producto, indicar un motivo válido y una cantidad mayor a 0."
+        "Debes seleccionar un producto, indicar un motivo válido y una cantidad entera mayor a 0."
       );
       return;
     }
@@ -106,10 +111,10 @@ function ModalMovimiento({ isOpen, onClose, onMovimientoExitoso }) {
         ...formData,
         motivo: motivoLimpio,
         observacion: observacionLimpia,
-        cantidad: Math.floor(cantidadNum),
+        cantidad: cantidadNum,
       });
-
       const resultado = respuesta.data;
+
       Swal.fire({
         icon: "success",
         iconColor: "#5e059e",
@@ -155,13 +160,16 @@ function ModalMovimiento({ isOpen, onClose, onMovimientoExitoso }) {
       <div className="modal-content">
         <div className="modal-header">
           <h3>Registrar Movimiento de Inventario</h3>
-          <button type="button" className="btn-cerrar" onClick={onClose}>
+          <button
+            type="button"
+            className="btn-cerrar"
+            onClick={onClose}
+            disabled={cargando}
+          >
             <IconX size={20} />
           </button>
         </div>
-
         {error && <div className="error-mensaje">{error}</div>}
-
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label>Producto</label>
@@ -179,7 +187,6 @@ function ModalMovimiento({ isOpen, onClose, onMovimientoExitoso }) {
               ))}
             </select>
           </div>
-
           <div className="form-group">
             <label>Tipo de Movimiento</label>
             <select
@@ -193,7 +200,6 @@ function ModalMovimiento({ isOpen, onClose, onMovimientoExitoso }) {
               <option value="Baja">Baja / Daño</option>
             </select>
           </div>
-
           <div className="form-group">
             <label>Motivo</label>
             <input
@@ -211,7 +217,6 @@ function ModalMovimiento({ isOpen, onClose, onMovimientoExitoso }) {
               ))}
             </datalist>
           </div>
-
           <div className="form-group">
             <label>Cantidad</label>
             <input
@@ -225,7 +230,6 @@ function ModalMovimiento({ isOpen, onClose, onMovimientoExitoso }) {
               required
             />
           </div>
-
           <div className="form-group">
             <label>
               {esBajaODano
@@ -245,9 +249,13 @@ function ModalMovimiento({ isOpen, onClose, onMovimientoExitoso }) {
               required={esBajaODano}
             />
           </div>
-
           <div className="modal-actions">
-            <button type="button" className="btn-cancelar" onClick={onClose}>
+            <button
+              type="button"
+              className="btn-cancelar"
+              onClick={onClose}
+              disabled={cargando}
+            >
               Cancelar
             </button>
             <button type="submit" className="btn-guardar" disabled={cargando}>

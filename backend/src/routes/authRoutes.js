@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express from "express";
 import {
   registrarEmpresaYUsuario,
   loginUsuario,
@@ -9,7 +9,7 @@ import {
 } from "../controllers/authController.js";
 import { verificarToken } from "../middlewares/authMiddleware.js";
 
-const router = Router();
+const router = express.Router();
 
 router.post("/register", registrarEmpresaYUsuario);
 
@@ -20,6 +20,7 @@ router.post("/change-company", verificarToken, cambiarEmpresaActiva);
 router.post("/logout", verificarToken, logoutUsuario);
 
 router.post("/forgot-password", solicitarRecuperacion);
+
 router.post("/reset-password", restablecerPassword);
 
 export default router;

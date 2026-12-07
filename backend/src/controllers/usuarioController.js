@@ -6,6 +6,8 @@ import { registrarAuditoria } from "../config/auditoriaService.js";
 
 const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{6,}$/;
 const hexColorRegex = /^#[0-9A-Fa-f]{6}$/;
+const esIdValido = (id) =>
+  /^\d+$/.test(String(id || "").trim()) && Number(id) > 0;
 
 async function obtenerNombreRolPorId(idRol, db = pool) {
   const res = await db.query(
@@ -38,11 +40,11 @@ export const obtenerMiPerfil = async (req, res) => {
        LIMIT 1`,
       [id_usuario, id_empresa]
     );
-
     if (resultado.rows.length === 0) {
-      return res.status(404).json({ error: "Perfil de usuario no encontrado." });
+      return res
+        .status(404)
+        .json({ error: "Perfil de usuario no encontrado." });
     }
-
     return res.json(resultado.rows[0]);
   } catch (error) {
     console.error("Error al obtener perfil:", error.message);
@@ -78,7 +80,6 @@ export const actualizarMiPerfil = async (req, res) => {
       "SELECT id_usuario, nombre, telefono, password, estado FROM public.usuario WHERE id_usuario = $1 LIMIT 1",
       [id_usuario]
     );
-
     if (usuarioQuery.rows.length === 0) {
       return res.status(404).json({ error: "Usuario no encontrado." });
     }
@@ -86,12 +87,12 @@ export const actualizarMiPerfil = async (req, res) => {
     const usuarioActual = usuarioQuery.rows[0];
     if (usuarioActual.estado !== "ACTIVO") {
       return res.status(403).json({
-        error: "Tu cuenta no se encuentra activa para realizar modificaciones.",
+        error:
+          "Tu cuenta no se encuentra activa para realizar modificaciones.",
       });
     }
 
     let passwordFinal = usuarioActual.password;
-
     if (nuevaPassword || passwordActual) {
       if (!passwordActual || !nuevaPassword) {
         return res.status(400).json({
@@ -133,9 +134,12 @@ export const actualizarMiPerfil = async (req, res) => {
       id_usuario,
       "usuario",
       "ACTUALIZAR_PERFIL",
-      id_empresa,
+      id_usuario,
       `Actualizó su perfil personal${nuevaPassword ? " (incluyendo cambio de contraseña)" : ""
-      }.`
+      }.`,
+      id_empresa,
+      { nombre: usuarioActual.nombre, telefono: usuarioActual.telefono },
+      { nombre: perfil.nombre, telefono: perfil.telefono }
     );
 
     return res.json({
@@ -155,19 +159,32 @@ export const actualizarMiPerfil = async (req, res) => {
 
 export const actualizarFotoPerfil = async (req, res) => {
   const { id_usuario, id_empresa } = req.usuario;
-  if (!req.file) {
-    return res
-      .status(400)
-      .json({ error: "Debes seleccionar una imagen válida." });
+  const urlEnviada =
+    req.body?.foto_perfil !== undefined
+      ? String(req.body.foto_perfil || "").trim()
+      : "";
+
+  let rutaFinal = null;
+  if (req.file) {
+    rutaFinal = `/uploads/avatars/${req.file.filename}`;
+  } else if (urlEnviada) {
+    if (!/^https?:\/\//i.test(urlEnviada)) {
+      return res.status(400).json({
+        error: "La URL de la foto debe comenzar con http:// o https://.",
+      });
+    }
+    rutaFinal = urlEnviada;
+  } else {
+    return res.status(400).json({
+      error: "Debes seleccionar una imagen o ingresar una URL válida.",
+    });
   }
 
-  const rutaRelativa = `/uploads/avatars/${req.file.filename}`;
   try {
     const anteriorQuery = await pool.query(
       "SELECT foto_perfil, estado FROM public.usuario WHERE id_usuario = $1 LIMIT 1",
       [id_usuario]
     );
-
     if (anteriorQuery.rows.length === 0) {
       return res.status(404).json({ error: "Usuario no encontrado." });
     }
@@ -179,13 +196,16 @@ export const actualizarFotoPerfil = async (req, res) => {
     }
 
     const fotoAnterior = anteriorQuery.rows[0]?.foto_perfil;
-
     await pool.query(
       "UPDATE public.usuario SET foto_perfil = $1 WHERE id_usuario = $2",
-      [rutaRelativa, id_usuario]
+      [rutaFinal, id_usuario]
     );
 
-    if (fotoAnterior && fotoAnterior.startsWith("/uploads/avatars/")) {
+    if (
+      fotoAnterior &&
+      fotoAnterior.startsWith("/uploads/avatars/") &&
+      fotoAnterior !== rutaFinal
+    ) {
       const rutaFisicaAnterior = path.resolve(fotoAnterior.replace(/^\//, ""));
       if (fs.existsSync(rutaFisicaAnterior)) {
         fs.unlink(rutaFisicaAnterior, () => { });
@@ -196,13 +216,16 @@ export const actualizarFotoPerfil = async (req, res) => {
       id_usuario,
       "usuario",
       "ACTUALIZAR_FOTO_PERFIL",
+      id_usuario,
+      "Actualizó su fotografía de perfil.",
       id_empresa,
-      "Actualizó su fotografía de perfil."
+      { foto_perfil: fotoAnterior },
+      { foto_perfil: rutaFinal }
     );
 
     return res.json({
       mensaje: "Foto de perfil actualizada con éxito.",
-      foto_perfil: rutaRelativa,
+      foto_perfil: rutaFinal,
     });
   } catch (error) {
     console.error("Error al actualizar foto de perfil:", error.message);
@@ -242,7 +265,6 @@ export const crearEmpresa = async (req, res) => {
       "SELECT id_usuario, correo, estado, id_empresa FROM public.usuario WHERE id_usuario = $1 LIMIT 1",
       [id_usuario]
     );
-
     if (usuarioQuery.rows.length === 0) {
       await client.query("ROLLBACK");
       return res.status(404).json({ error: "Usuario no encontrado." });
@@ -252,7 +274,8 @@ export const crearEmpresa = async (req, res) => {
     if (usuarioActual.estado !== "ACTIVO") {
       await client.query("ROLLBACK");
       return res.status(403).json({
-        error: "Tu cuenta está inactiva o suspendida y no puede crear empresas.",
+        error:
+          "Tu cuenta está inactiva o suspendida y no puede crear empresas.",
       });
     }
 
@@ -267,7 +290,6 @@ export const crearEmpresa = async (req, res) => {
        RETURNING id_empresa, nombre, correo, color_tema, fecha_registro, estado`,
       [nombreLimpio, correoEmpresa, colorLimpio]
     );
-
     const nuevaEmpresa = nuevaEmpresaRes.rows[0];
 
     await client.query(
@@ -289,7 +311,11 @@ export const crearEmpresa = async (req, res) => {
       "empresa",
       "CREAR_EMPRESA",
       nuevaEmpresa.id_empresa,
-      `Creó la empresa "${nombreLimpio}" con color ${colorLimpio}.`
+      `Creó la empresa "${nombreLimpio}" con color ${colorLimpio}.`,
+      nuevaEmpresa.id_empresa,
+      null,
+      nuevaEmpresa,
+      client
     );
 
     await client.query("COMMIT");
@@ -318,17 +344,20 @@ export const actualizarColorEmpresa = async (req, res) => {
 
   if (Number(id_rol) !== 1) {
     return res.status(403).json({
-      error: "Solo el Propietario puede personalizar el color de la empresa.",
+      error:
+        "Solo el Propietario puede personalizar el color de la empresa.",
     });
   }
 
   if (!color_tema || !hexColorRegex.test(color_tema.trim())) {
     return res.status(400).json({
-      error: "El color debe estar en formato hexadecimal válido (ej. #6D28D9).",
+      error:
+        "El color debe estar en formato hexadecimal válido (ej. #6D28D9).",
     });
   }
 
   const colorNormalizado = color_tema.trim().toUpperCase();
+
   try {
     const pertenece = await pool.query(
       "SELECT 1 FROM public.usuario_empresa WHERE id_usuario = $1 AND id_empresa = $2 LIMIT 1",
@@ -339,6 +368,11 @@ export const actualizarColorEmpresa = async (req, res) => {
         .status(403)
         .json({ error: "No tienes acceso a esta empresa." });
     }
+
+    const anteriorRes = await pool.query(
+      "SELECT id_empresa, nombre AS nombre_empresa, color_tema FROM public.empresa WHERE id_empresa = $1 LIMIT 1",
+      [id_empresa]
+    );
 
     const resultado = await pool.query(
       `UPDATE public.empresa
@@ -353,7 +387,10 @@ export const actualizarColorEmpresa = async (req, res) => {
       "empresa",
       "ACTUALIZAR_COLOR_TEMA",
       id_empresa,
-      `Cambió el color corporativo de la empresa a ${colorNormalizado}.`
+      `Cambió el color corporativo de la empresa a ${colorNormalizado}.`,
+      id_empresa,
+      anteriorRes.rows[0] || null,
+      resultado.rows[0]
     );
 
     return res.json({
@@ -364,7 +401,9 @@ export const actualizarColorEmpresa = async (req, res) => {
     console.error("Error al actualizar color de empresa:", error.message);
     return res
       .status(500)
-      .json({ error: "Error interno al actualizar el color de la empresa." });
+      .json({
+        error: "Error interno al actualizar el color de la empresa.",
+      });
   }
 };
 
@@ -399,6 +438,7 @@ export const listarUsuariosEmpresa = async (req, res) => {
 
 export const crearUsuarioPorAdmin = async (req, res) => {
   const { id_usuario: idAutor, id_empresa, id_rol: rolAutor } = req.usuario;
+  const rolAutorNum = Number(rolAutor);
   const { nombre, correo, telefono, password, id_rol } = req.body;
 
   if (!nombre || !nombre.trim() || !correo || !correo.trim() || !password) {
@@ -436,7 +476,7 @@ export const crearUsuarioPorAdmin = async (req, res) => {
         error: "No está permitido crear usuarios con rol Propietario.",
       });
     }
-    if (rolSolicitado === 2 && Number(rolAutor) !== 1) {
+    if (rolSolicitado === 2 && rolAutorNum !== 1) {
       return res.status(403).json({
         error:
           "Solo el Propietario puede asignar el rol de Administrador Operativo.",
@@ -464,8 +504,8 @@ export const crearUsuarioPorAdmin = async (req, res) => {
     }
     const nombreRolDestino = rolValido.rows[0].nombre;
 
-    const existente = await client.query(
-      "SELECT id_usuario FROM public.usuario WHERE LOWER(correo) = $1 LIMIT 1",
+    const existente = await pool.query(
+      "SELECT id_usuario, estado FROM public.usuario WHERE LOWER(correo) = $1 AND estado <> 'ELIMINADO' LIMIT 1",
       [correoLimpio]
     );
     if (existente.rows.length > 0) {
@@ -491,7 +531,6 @@ export const crearUsuarioPorAdmin = async (req, res) => {
         passwordHash,
       ]
     );
-
     const nuevoUsuario = insertado.rows[0];
 
     await client.query(
@@ -505,8 +544,12 @@ export const crearUsuarioPorAdmin = async (req, res) => {
       idAutor,
       "usuario",
       "CREAR_USUARIO",
+      nuevoUsuario.id_usuario,
+      `Creó al usuario #${nuevoUsuario.id_usuario} (${correoLimpio}) con rol ${nombreRolDestino}.`,
       id_empresa,
-      `Creó al usuario #${nuevoUsuario.id_usuario} (${correoLimpio}) con rol ${nombreRolDestino}.`
+      null,
+      { ...nuevoUsuario, nombre_rol: nombreRolDestino },
+      client
     );
 
     await client.query("COMMIT");
@@ -520,6 +563,11 @@ export const crearUsuarioPorAdmin = async (req, res) => {
     });
   } catch (error) {
     await client.query("ROLLBACK");
+    if (error.code === "23505") {
+      return res.status(409).json({
+        error: "Ya existe un usuario registrado con ese correo electrónico.",
+      });
+    }
     console.error("Error al crear usuario:", error.message);
     return res
       .status(500)
@@ -531,6 +579,11 @@ export const crearUsuarioPorAdmin = async (req, res) => {
 
 export const actualizarUsuarioPorAdmin = async (req, res) => {
   const { id_usuario: idAutor, id_empresa, id_rol: rolAutor } = req.usuario;
+  const rolAutorNum = Number(rolAutor);
+
+  if (!esIdValido(req.params.id)) {
+    return res.status(400).json({ error: "ID de usuario no válido." });
+  }
   const idObjetivo = Number(req.params.id);
   const { nombre, correo, telefono, id_rol: nuevoRol } = req.body;
 
@@ -556,21 +609,24 @@ export const actualizarUsuarioPorAdmin = async (req, res) => {
           "No se puede editar un usuario inactivo o dado de baja. Actívalo primero.",
       });
     }
-    if (objetivo.id_rol === 1) {
+    if (Number(objetivo.id_rol) === 1) {
       return res
         .status(403)
         .json({ error: "No está permitido modificar al Propietario." });
     }
-    if (rolAutor === 2 && objetivo.id_rol !== 3) {
+    if (rolAutorNum === 2 && Number(objetivo.id_rol) !== 3) {
       return res.status(403).json({
         error:
           "Un Administrador Operativo solo puede gestionar perfiles de Empleados.",
       });
     }
 
-    let rolFinal = objetivo.id_rol;
-    if (nuevoRol !== undefined && Number(nuevoRol) !== objetivo.id_rol) {
-      if (rolAutor !== 1) {
+    let rolFinal = Number(objetivo.id_rol);
+    if (
+      nuevoRol !== undefined &&
+      Number(nuevoRol) !== Number(objetivo.id_rol)
+    ) {
+      if (rolAutorNum !== 1) {
         return res.status(403).json({
           error: "Solo el Propietario puede modificar el rol de un usuario.",
         });
@@ -591,6 +647,19 @@ export const actualizarUsuarioPorAdmin = async (req, res) => {
         ? String(telefono).trim() || null
         : objetivo.telefono;
 
+    if (!nombreFinal || !correoFinal) {
+      return res
+        .status(400)
+        .json({ error: "Nombre y correo son obligatorios." });
+    }
+
+    if (telefonoFinal && !/^[0-9+\-\s()]{7,20}$/.test(telefonoFinal)) {
+      return res.status(400).json({
+        error:
+          "El formato del teléfono no es válido (7 a 20 caracteres numéricos).",
+      });
+    }
+
     const actualizado = await pool.query(
       `UPDATE public.usuario
        SET nombre = $1, correo = $2, telefono = $3, id_rol = $4
@@ -608,8 +677,21 @@ export const actualizarUsuarioPorAdmin = async (req, res) => {
       idAutor,
       "usuario",
       "EDITAR_USUARIO",
+      idObjetivo,
+      `Editó al usuario #${idObjetivo}: nombre (${objetivo.nombre} -> ${nombreFinal}), rol (${objetivo.id_rol} -> ${rolFinal}).`,
       id_empresa,
-      `Editó al usuario #${idObjetivo}: nombre (${objetivo.nombre} -> ${nombreFinal}), rol (${objetivo.id_rol} -> ${rolFinal}).`
+      {
+        nombre: objetivo.nombre,
+        correo: objetivo.correo,
+        telefono: objetivo.telefono,
+        id_rol: objetivo.id_rol,
+      },
+      {
+        nombre: usuarioActualizado.nombre,
+        correo: usuarioActualizado.correo,
+        telefono: usuarioActualizado.telefono,
+        id_rol: usuarioActualizado.id_rol,
+      }
     );
 
     return res.json({
@@ -620,6 +702,14 @@ export const actualizarUsuarioPorAdmin = async (req, res) => {
       },
     });
   } catch (error) {
+    if (error.code === "23505") {
+      return res.status(409).json({
+        error: "Ya existe otro usuario registrado con ese correo electrónico.",
+      });
+    }
+    if (error.code === "22P02") {
+      return res.status(400).json({ error: "Formato de datos inválido." });
+    }
     console.error("Error al actualizar usuario:", error.message);
     return res
       .status(500)
@@ -629,6 +719,11 @@ export const actualizarUsuarioPorAdmin = async (req, res) => {
 
 export const cambiarEstadoUsuario = async (req, res) => {
   const { id_usuario: idAutor, id_empresa, id_rol: rolAutor } = req.usuario;
+  const rolAutorNum = Number(rolAutor);
+
+  if (!esIdValido(req.params.id)) {
+    return res.status(400).json({ error: "ID de usuario no válido." });
+  }
   const idObjetivo = Number(req.params.id);
   const { estado } = req.body;
   const estadoNormalizado = String(estado || "").toUpperCase();
@@ -656,13 +751,13 @@ export const cambiarEstadoUsuario = async (req, res) => {
     }
 
     const objetivo = objetivoQuery.rows[0];
-    if (objetivo.id_rol === 1 || idObjetivo === idAutor) {
+    if (Number(objetivo.id_rol) === 1 || idObjetivo === Number(idAutor)) {
       return res.status(403).json({
         error:
           "No puedes suspender ni dar de baja al Propietario o a tu propia cuenta.",
       });
     }
-    if (rolAutor === 2 && objetivo.id_rol !== 3) {
+    if (rolAutorNum === 2 && Number(objetivo.id_rol) !== 3) {
       return res.status(403).json({
         error:
           "Un Administrador Operativo solo puede suspender o dar de baja a Empleados.",
@@ -678,8 +773,11 @@ export const cambiarEstadoUsuario = async (req, res) => {
       idAutor,
       "usuario",
       `ESTADO_${estadoNormalizado}`,
+      idObjetivo,
+      `Cambió estado del usuario #${idObjetivo} (${objetivo.correo}) de ${objetivo.estado} a ${estadoNormalizado}.`,
       id_empresa,
-      `Cambió estado del usuario #${idObjetivo} (${objetivo.correo}) de ${objetivo.estado} a ${estadoNormalizado}.`
+      { estado: objetivo.estado },
+      { estado: estadoNormalizado }
     );
 
     return res.json({
@@ -689,6 +787,9 @@ export const cambiarEstadoUsuario = async (req, res) => {
           : `Estado del usuario actualizado a ${estadoNormalizado}.`,
     });
   } catch (error) {
+    if (error.code === "22P02") {
+      return res.status(400).json({ error: "ID de usuario no válido." });
+    }
     console.error("Error al cambiar estado del usuario:", error.message);
     return res
       .status(500)

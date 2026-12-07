@@ -31,3 +31,6 @@ roles_permisos,
 tokens_blacklist,
 usuario,
 usuario_empresa RESTART IDENTITY CASCADE;
+
+ALTER TABLE public.categorias
+ADD COLUMN IF NOT EXISTS imagen TEXT;

@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState, useCallback, useMemo } from "react";
 import {
   obtenerProductos,
@@ -6,9 +7,13 @@ import {
   eliminarProducto,
 } from "../../services/productoService";
 import { obtenerCategorias } from "../../services/categoriaService";
+import { obtenerUrlAvatar } from "../../utils/temaEmpresa";
 import ModalProducto from "./modales/ModalProducto";
 import "../../styles/Productos.css";
 import Swal from "sweetalert2";
+
+const IMAGEN_POR_DEFECTO =
+  "https://placehold.co/150x150/fcfbff/6818a5?text=StockVelia";
 
 const cacheProductosPorEmpresa = new Map();
 const peticionesProductosEnCurso = new Map();
@@ -25,18 +30,47 @@ function filtrarProductosActivos(lista) {
   return (Array.isArray(lista) ? lista : []).filter(
     (p) =>
       p.estado !== false &&
-      String(p.estado_producto || p.estado || "").toLowerCase() !== "inactivo" &&
-      String(p.estado_producto || p.estado || "").toLowerCase() !== "eliminado"
+      String(p.estado_producto || p.estado || "").toLowerCase() !==
+        "inactivo" &&
+      String(p.estado_producto || p.estado || "").toLowerCase() !==
+        "eliminado"
   );
+}
+
+function escaparHTML(texto = "") {
+  return String(texto)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function manejarErrorImagen(e) {
+  if (e.currentTarget.src !== IMAGEN_POR_DEFECTO) {
+    e.currentTarget.src = IMAGEN_POR_DEFECTO;
+  }
+}
+
+function resolverImagenProducto(imagen) {
+  if (!imagen) return IMAGEN_POR_DEFECTO;
+  if (/^https?:\/\//i.test(imagen)) return imagen;
+  return obtenerUrlAvatar(imagen) || IMAGEN_POR_DEFECTO;
 }
 
 function Productos() {
   const usuario = useMemo(() => obtenerUsuarioGuardado(), []);
   const idEmpresa = usuario?.id_empresa;
-  const cacheInicial = idEmpresa ? cacheProductosPorEmpresa.get(idEmpresa) : null;
+  const cacheInicial = idEmpresa
+    ? cacheProductosPorEmpresa.get(idEmpresa)
+    : null;
 
-  const [productos, setProductos] = useState(cacheInicial?.productos || []);
-  const [categorias, setCategorias] = useState(cacheInicial?.categorias || []);
+  const [productos, setProductos] = useState(
+    cacheInicial?.productos || []
+  );
+  const [categorias, setCategorias] = useState(
+    cacheInicial?.categorias || []
+  );
   const [cargando, setCargando] = useState(!cacheInicial);
   const [modalAbierto, setModalAbierto] = useState(false);
   const [productoAEditar, setProductoAEditar] = useState(null);
@@ -51,22 +85,29 @@ function Productos() {
   const puedeCrearProducto = [1, 2, 3].includes(rolNumero);
 
   const cargarDatos = useCallback(
-    async (silencioso = false, soloProductos = false, forzarRed = false) => {
+    async (
+      silencioso = false,
+      soloProductos = false,
+      forzarRed = false
+    ) => {
       if (!idEmpresa) {
         setCargando(false);
         return;
       }
 
       const tieneCache = cacheProductosPorEmpresa.has(idEmpresa);
+
       if (!silencioso && !tieneCache) {
         setCargando(true);
       }
 
       try {
         let promesa = peticionesProductosEnCurso.get(idEmpresa);
+
         if (!promesa || forzarRed) {
           promesa = (async () => {
             const previa = cacheProductosPorEmpresa.get(idEmpresa);
+
             const [prodData, catData] = await Promise.all([
               obtenerProductos(),
               soloProductos && previa?.categorias
@@ -76,14 +117,22 @@ function Productos() {
 
             const activos = filtrarProductosActivos(prodData);
             const listaCat = Array.isArray(catData) ? catData : [];
-            return { productos: activos, categorias: listaCat };
+
+            return {
+              productos: activos,
+              categorias: listaCat,
+            };
           })().finally(() => {
-            peticionesProductosEnCurso.delete(idEmpresa);
+            if (peticionesProductosEnCurso.get(idEmpresa) === promesa) {
+              peticionesProductosEnCurso.delete(idEmpresa);
+            }
           });
+
           peticionesProductosEnCurso.set(idEmpresa, promesa);
         }
 
         const datos = await promesa;
+
         cacheProductosPorEmpresa.set(idEmpresa, datos);
         setProductos(datos.productos);
         setCategorias(datos.categorias);
@@ -109,6 +158,7 @@ function Productos() {
     };
 
     ejecutar(false, false);
+
     const intervalo = setInterval(() => {
       ejecutar(true, true);
     }, 30000);
@@ -121,6 +171,7 @@ function Productos() {
 
   const abrirModalCreacion = () => {
     if (!puedeCrearProducto) return;
+
     if (categorias.length === 0) {
       Swal.fire({
         icon: "warning",
@@ -132,12 +183,14 @@ function Productos() {
       });
       return;
     }
+
     setProductoAEditar(null);
     setModalAbierto(true);
   };
 
   const abrirModalEdicion = (p) => {
     if (!esAdmin) return;
+
     setProductoAEditar(p);
     setModalAbierto(true);
   };
@@ -145,10 +198,12 @@ function Productos() {
   const handleGuardarProducto = async (datosProducto) => {
     try {
       const usuarioLogueado = obtenerUsuarioGuardado();
+
       const payload = {
         ...datosProducto,
         id_empresa: usuarioLogueado.id_empresa,
       };
+
       if (productoAEditar) {
         if (!esAdmin) {
           Swal.fire({
@@ -161,7 +216,12 @@ function Productos() {
           });
           return;
         }
-        await actualizarProducto(productoAEditar.id_producto, payload);
+
+        await actualizarProducto(
+          productoAEditar.id_producto,
+          payload
+        );
+
         Swal.fire({
           icon: "success",
           iconColor: "#5e059e",
@@ -172,6 +232,7 @@ function Productos() {
         });
       } else {
         await crearProducto(payload);
+
         Swal.fire({
           icon: "success",
           iconColor: "#5e059e",
@@ -181,8 +242,10 @@ function Productos() {
           confirmButtonColor: "#5e059e",
         });
       }
+
       setModalAbierto(false);
       setProductoAEditar(null);
+
       await cargarDatos(false, true, true);
     } catch (error) {
       Swal.fire({
@@ -200,6 +263,7 @@ function Productos() {
 
   const handleEliminar = (p) => {
     if (!esAdmin) return;
+
     Swal.fire({
       title: "¿Dar de baja este producto?",
       text: "Si el producto tiene historial de movimientos, pasará a estado Inactivo para preservar la integridad histórica y auditoría.",
@@ -213,7 +277,9 @@ function Productos() {
       if (result.isConfirmed) {
         try {
           await eliminarProducto(p.id_producto);
+
           await cargarDatos(false, true, true);
+
           Swal.fire({
             icon: "success",
             iconColor: "#5e059e",
@@ -239,29 +305,36 @@ function Productos() {
 
   const verDetalles = (p) => {
     const categoriaEncontrada = categorias.find(
-      (cat) => Number(cat.id_categoria) === Number(p.id_categoria)
+      (cat) =>
+        Number(cat.id_categoria) === Number(p.id_categoria)
     );
+
     const nombreCategoria = categoriaEncontrada
       ? categoriaEncontrada.nombre
-      : p.categoria_nombre || "Sin categoría";
+      : p.nombre_categoria || p.categoria_nombre || "Sin categoría";
+
     Swal.fire({
-      title: p.nombre,
+      title: escaparHTML(p.nombre || ""),
       html: `
         <div style="text-align: left; font-size: 0.95rem; color: #333;">
-          <p><strong>Código:</strong> ${p.codigo}</p>
-          <p><strong>Categoría:</strong> ${nombreCategoria}</p>
-          <p><strong>Descripción:</strong> ${p.descripcion || "Sin descripción"}</p>
-          <p><strong>Precio:</strong> $${Number(p.precio || 0).toLocaleString()}</p>
-          <p><strong>Stock actual:</strong> ${p.stock}</p>
-          <p><strong>Stock mínimo:</strong> ${p.stock_minimo ?? 5}</p>
+          <p><strong>Código:</strong> ${escaparHTML(p.codigo || "")}</p>
+          <p><strong>Categoría:</strong> ${escaparHTML(nombreCategoria)}</p>
+          <p><strong>Descripción:</strong> ${escaparHTML(
+            p.descripcion || "Sin descripción"
+          )}</p>
+          <p><strong>Precio:</strong> $${Number(
+            p.precio || 0
+          ).toLocaleString()}</p>
+          <p><strong>Stock actual:</strong> ${Number(p.stock ?? 0)}</p>
+          <p><strong>Stock mínimo:</strong> ${Number(
+            p.stock_minimo ?? 5
+          )}</p>
         </div>
       `,
-      imageUrl:
-        p.imagen ||
-        "https://placehold.co/200x200/fcfbff/6818a5?text=StockVelia",
+      imageUrl: resolverImagenProducto(p.imagen),
       imageWidth: 150,
       imageHeight: 150,
-      imageAlt: p.nombre,
+      imageAlt: p.nombre || "Producto",
       confirmButtonText: "Cerrar",
       confirmButtonColor: "#5e059e",
     });
@@ -269,27 +342,37 @@ function Productos() {
 
   const productosFiltrados = useMemo(() => {
     const texto = busquedaTexto.trim().toLowerCase();
-    const minP = precioMinFiltro !== "" ? Number(precioMinFiltro) : null;
-    const maxP = precioMaxFiltro !== "" ? Number(precioMaxFiltro) : null;
+    const minP =
+      precioMinFiltro !== "" ? Number(precioMinFiltro) : null;
+    const maxP =
+      precioMaxFiltro !== "" ? Number(precioMaxFiltro) : null;
+
     return productos.filter((p) => {
       const coincideTexto =
         !texto ||
         String(p.nombre || "").toLowerCase().includes(texto) ||
         String(p.codigo || "").toLowerCase().includes(texto);
+
       const coincideCategoria =
         categoriaFiltro === "todas" ||
         Number(p.id_categoria) === Number(categoriaFiltro);
+
       const umbral = Number(p.stock_minimo ?? 5);
       const stockActual = Number(p.stock ?? 0);
+
       const coincideEstadoStock =
         estadoStockFiltro === "todos" ||
         (estadoStockFiltro === "bajo" && stockActual <= umbral) ||
         (estadoStockFiltro === "disponible" && stockActual > umbral);
+
       const precioActual = Number(p.precio ?? 0);
+
       const coincideMin =
         minP === null || Number.isNaN(minP) || precioActual >= minP;
+
       const coincideMax =
         maxP === null || Number.isNaN(maxP) || precioActual <= maxP;
+
       return (
         coincideTexto &&
         coincideCategoria &&
@@ -319,6 +402,7 @@ function Productos() {
     <div className="productos-container">
       <div className="productos-header-top">
         <h2>Gestión de Productos</h2>
+
         {puedeCrearProducto && (
           <button
             type="button"
@@ -351,6 +435,7 @@ function Productos() {
             minWidth: "220px",
           }}
         />
+
         <select
           value={categoriaFiltro}
           onChange={(e) => setCategoriaFiltro(e.target.value)}
@@ -367,6 +452,7 @@ function Productos() {
             </option>
           ))}
         </select>
+
         <select
           value={estadoStockFiltro}
           onChange={(e) => setEstadoStockFiltro(e.target.value)}
@@ -380,6 +466,7 @@ function Productos() {
           <option value="bajo">Stock bajo / crítico</option>
           <option value="disponible">Stock saludable</option>
         </select>
+
         <input
           type="number"
           min="0"
@@ -393,6 +480,7 @@ function Productos() {
             border: "1px solid #d1d5db",
           }}
         />
+
         <input
           type="number"
           min="0"
@@ -406,6 +494,7 @@ function Productos() {
             border: "1px solid #d1d5db",
           }}
         />
+
         <button
           type="button"
           className="btn-action"
@@ -429,32 +518,37 @@ function Productos() {
             {productosFiltrados.map((p) => {
               const umbralMinimo = Number(p.stock_minimo ?? 5);
               const esBajoStock = Number(p.stock) <= umbralMinimo;
+
               return (
                 <div className="product-card" key={p.id_producto}>
                   <div className="product-image-box">
                     <img
-                      src={
-                        p.imagen ||
-                        "https://placehold.co/150x150/fcfbff/6818a5?text=StockVelia"
-                      }
-                      alt={p.nombre}
+                      src={resolverImagenProducto(p.imagen)}
+                      alt={p.nombre || "Producto"}
+                      onError={manejarErrorImagen}
                     />
+
                     <span className={`stock-badge ${esBajoStock ? "low" : ""}`}>
                       {esBajoStock
                         ? `⚠️ Stock: ${p.stock}`
                         : `Stock: ${p.stock}`}
                     </span>
                   </div>
+
                   <div className="product-info">
                     <span className="product-code">Cod: {p.codigo}</span>
+
                     <h3>{p.nombre}</h3>
+
                     <p className="product-desc">
                       {p.descripcion || "Sin descripción"}
                     </p>
+
                     <div className="product-footer">
                       <span className="product-price">
                         ${Number(p.precio || 0).toLocaleString()}
                       </span>
+
                       <div className="product-actions-group">
                         <button
                           type="button"
@@ -463,6 +557,7 @@ function Productos() {
                         >
                           Detalles
                         </button>
+
                         {esAdmin && (
                           <>
                             <button
@@ -472,6 +567,7 @@ function Productos() {
                             >
                               Editar
                             </button>
+
                             <button
                               type="button"
                               className="btn-action btn-delete"

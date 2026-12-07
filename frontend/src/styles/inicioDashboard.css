@@ -1,3 +1,4 @@
+
 .dashboard-container {
   position: relative;
   padding: 1.25rem 1.4rem;
@@ -28,7 +29,12 @@
   left: 0;
   right: 0;
   height: 3px;
-  background: linear-gradient(90deg, var(--color-primario, #5e059e), #ba61fa 65%, transparent 100%);
+  background: linear-gradient(
+    90deg,
+    var(--color-primario, #5e059e),
+    #ba61fa 65%,
+    transparent 100%
+  );
 }
 
 .dashboard-header-top h2 {
@@ -71,7 +77,10 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .dash-card:hover {
@@ -256,6 +265,107 @@
   white-space: nowrap;
 }
 
+/* Gráficas del dashboard */
+
+.dashboard-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1.25rem;
+}
+
+.chart-card-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.chart-card-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.chart-mini-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.emerald-badge {
+  background-color: #ecfdf5;
+}
+
+.amber-badge {
+  background-color: #fef3c7;
+}
+
+.chart-subtitle {
+  margin: 0.15rem 0 0 0;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.grafica-svg-wrapper {
+  width: 100%;
+  overflow: hidden;
+}
+
+.grafica-valor-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Clasificación ABC */
+
+.abc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+  padding: 1rem 0.25rem;
+  text-align: center;
+}
+
+.abc-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.abc-num {
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.abc-a {
+  color: #16a34a;
+}
+
+.abc-b {
+  color: #eab308;
+}
+
+.abc-c {
+  color: #ef4444;
+}
+
+.abc-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+/* Adaptación a pantallas pequeñas */
+
 @media (max-width: 640px) {
   .dashboard-container {
     padding: 0.95rem 1rem;
@@ -279,5 +389,9 @@
 
   .dash-card-number {
     font-size: 1.38rem;
+  }
+
+  .dashboard-charts-grid {
+    grid-template-columns: 1fr;
   }
 }

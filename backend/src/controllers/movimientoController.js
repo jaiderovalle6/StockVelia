@@ -71,7 +71,7 @@ export const registrarMovimiento = async (req, res) => {
     await client.query("BEGIN");
 
     const verificarEmpresa = await client.query(
-      `SELECT id_empresa, stock, stock_minimo, estado
+      `SELECT id_empresa, codigo, nombre, stock, stock_minimo, estado
        FROM public.productos
        WHERE id_producto = $1
        FOR UPDATE`,
@@ -107,16 +107,18 @@ export const registrarMovimiento = async (req, res) => {
         error: "Stock insuficiente para realizar esta salida.",
       });
     }
-    
+
     const nuevoMovimiento = await client.query(
       `INSERT INTO public.movimientos_inventario
-       (id_empresa, id_producto, id_usuario, tipo_movimiento, motivo, cantidad, justificacion, observacion)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       (id_empresa, id_producto, id_usuario, codigo_producto, nombre_producto, tipo_movimiento, motivo, cantidad, justificacion, observacion)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
       [
         id_empresa,
         id_producto,
         id_usuario,
+        productoRow.codigo,
+        productoRow.nombre,
         tipoNormalizado,
         motivoFinal,
         cantidadNum,
@@ -142,13 +144,16 @@ export const registrarMovimiento = async (req, res) => {
       "movimientos_inventario",
       tipoNormalizado,
       nuevoMovimiento.rows[0].id_movimiento,
-      `Se procesó una ${tipoNormalizado} de ${cantidadNum} unidades (motivo: ${motivoFinal}).`
+      `Se procesó una ${tipoNormalizado} de ${cantidadNum} unidades en "${productoRow.nombre}" (${productoRow.codigo}) (motivo: ${motivoFinal}).`,
+      id_empresa,
+      { stock_anterior: stockActual },
+      { stock_nuevo: nuevoStock, movimiento: nuevoMovimiento.rows[0] },
+      client
     );
 
     await client.query("COMMIT");
 
     const stockBajo = nuevoStock <= minimoVigente;
-
     return res.status(201).json({
       mensaje:
         "Movimiento de inventario procesado con éxito y stock actualizado.",
@@ -176,19 +181,18 @@ export const obtenerHistorialMovimientos = async (req, res) => {
       .status(400)
       .json({ error: "No se ha seleccionado una empresa activa." });
   }
-
   try {
     const resultado = await pool.query(
       `SELECT
          m.*,
-         p.nombre AS nombre_producto,
-         p.codigo AS codigo_producto,
-         u.nombre AS nombre_usuario,
+         COALESCE(m.codigo_producto, p.codigo, 'N/A') AS codigo_producto,
+         COALESCE(m.nombre_producto, p.nombre, 'Producto eliminado') AS nombre_producto,
+         COALESCE(u.nombre, 'Usuario del sistema') AS nombre_usuario,
          TO_CHAR(m.fecha, 'YYYY-MM-DD HH24:MI') AS fecha_formateada
        FROM public.movimientos_inventario m
-       INNER JOIN public.productos p ON m.id_producto = p.id_producto
-       INNER JOIN public.usuario u ON m.id_usuario = u.id_usuario
-       WHERE m.id_empresa = $1 AND p.id_empresa = $1
+       LEFT JOIN public.productos p ON m.id_producto = p.id_producto
+       LEFT JOIN public.usuario u ON m.id_usuario = u.id_usuario
+       WHERE m.id_empresa = $1
        ORDER BY m.id_movimiento DESC`,
       [id_empresa]
     );
