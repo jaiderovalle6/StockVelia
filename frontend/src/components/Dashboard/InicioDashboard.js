@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { obtenerProductos } from "../../services/productoService";
 import { obtenerCategorias } from "../../services/categoriaService";
@@ -23,9 +22,7 @@ function calcularClasificacionABC(productos) {
     return { claseA: 0, claseB: 0, claseC: productos.length };
   }
 
-  const ordenados = [...conValor].sort(
-    (a, b) => b.valorTotal - a.valorTotal
-  );
+  const ordenados = [...conValor].sort((a, b) => b.valorTotal - a.valorTotal);
 
   let acumulado = 0;
   let claseA = 0;
@@ -53,9 +50,11 @@ function construirSerieValorInventario(productos, movimientos, valorActual) {
 
   const mapaProductos = new Map(
     (productos || []).map((p) => [
-      String(p.nombre || "").trim().toLowerCase(),
+      String(p.nombre || "")
+        .trim()
+        .toLowerCase(),
       Number(p.precio || 0),
-    ])
+    ]),
   );
 
   const movsFisicos = listaMovs
@@ -68,9 +67,7 @@ function construirSerieValorInventario(productos, movimientos, valorActual) {
         !Number.isNaN(new Date(m.fecha).getTime())
       );
     })
-    .sort(
-      (a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime()
-    );
+    .sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
 
   if (movsFisicos.length === 0) {
     return [
@@ -90,30 +87,23 @@ function construirSerieValorInventario(productos, movimientos, valorActual) {
 
     const precioUnit =
       mapaProductos.get(
-        String(m.producto_nombre || "").trim().toLowerCase()
+        String(m.producto_nombre || "")
+          .trim()
+          .toLowerCase(),
       ) || 0;
 
-    const tipoLower = String(
-      m.tipo || m.tipo_movimiento || ""
-    ).toLowerCase();
+    const tipoLower = String(m.tipo || m.tipo_movimiento || "").toLowerCase();
 
     const esEntrada = tipoLower.includes("entrada");
-    const delta =
-      (esEntrada ? 1 : -1) * Number(m.cantidad) * precioUnit;
+    const delta = (esEntrada ? 1 : -1) * Number(m.cantidad) * precioUnit;
 
-    deltasPorFecha.set(
-      etiqueta,
-      (deltasPorFecha.get(etiqueta) || 0) + delta
-    );
+    deltasPorFecha.set(etiqueta, (deltasPorFecha.get(etiqueta) || 0) + delta);
   });
 
   const entradas = Array.from(deltasPorFecha.entries()).slice(-5);
   const sumaDeltas = entradas.reduce((acc, [, d]) => acc + d, 0);
 
-  let corriente = Math.max(
-    0,
-    Number(valorActual || 0) - sumaDeltas
-  );
+  let corriente = Math.max(0, Number(valorActual || 0) - sumaDeltas);
 
   const puntos = entradas.map(([etiqueta, delta]) => {
     corriente = Math.max(0, corriente + delta);
@@ -139,10 +129,7 @@ function GraficaValorInventario({ puntos }) {
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const maxValorRaw = Math.max(
-    ...puntos.map((p) => Number(p.valor || 0)),
-    100
-  );
+  const maxValorRaw = Math.max(...puntos.map((p) => Number(p.valor || 0)), 100);
 
   const maxValor = Math.ceil(maxValorRaw / 1000) * 1000 || maxValorRaw;
 
@@ -160,11 +147,9 @@ function GraficaValorInventario({ puntos }) {
         ? padLeft + plotW / 2
         : padLeft + (idx / (puntos.length - 1)) * plotW;
 
-    const ratio =
-      maxValor > 0 ? Number(p.valor || 0) / maxValor : 0;
+    const ratio = maxValor > 0 ? Number(p.valor || 0) / maxValor : 0;
 
-    const y =
-      padTop + plotH - Math.min(Math.max(ratio, 0), 1) * plotH;
+    const y = padTop + plotH - Math.min(Math.max(ratio, 0), 1) * plotH;
 
     return { ...p, x, y };
   });
@@ -172,7 +157,7 @@ function GraficaValorInventario({ puntos }) {
   const lineaPath = coords
     .map(
       (pt, idx) =>
-        `${idx === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`
+        `${idx === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`,
     )
     .join(" ");
 
@@ -286,19 +271,17 @@ function InicioDashboard() {
       totalCategorias: 0,
       stockBajo: 0,
       valorInventario: 0,
-    }
+    },
   );
 
   const [productosBajos, setProductosBajos] = useState(
-    cacheInicial?.productosBajos || []
+    cacheInicial?.productosBajos || [],
   );
 
-  const [serieValor, setSerieValor] = useState(
-    cacheInicial?.serieValor || []
-  );
+  const [serieValor, setSerieValor] = useState(cacheInicial?.serieValor || []);
 
   const [abc, setAbc] = useState(
-    cacheInicial?.abc || { claseA: 0, claseB: 0, claseC: 0 }
+    cacheInicial?.abc || { claseA: 0, claseB: 0, claseC: 0 },
   );
 
   const [cargando, setCargando] = useState(!cacheInicial);
@@ -317,12 +300,13 @@ function InicioDashboard() {
           setCargando(true);
         }
 
-        const [productosRes, categoriasRes, movimientosRes] =
-          await Promise.all([
+        const [productosRes, categoriasRes, movimientosRes] = await Promise.all(
+          [
             obtenerProductos(),
             obtenerCategorias(),
             obtenerReporteMovimientos(idEmpresa).catch(() => []),
-          ]);
+          ],
+        );
 
         const productos = (
           Array.isArray(productosRes) ? productosRes : []
@@ -332,22 +316,18 @@ function InicioDashboard() {
             String(p.estado_producto || p.estado || "").toLowerCase() !==
               "inactivo" &&
             String(p.estado_producto || p.estado || "").toLowerCase() !==
-              "eliminado"
+              "eliminado",
         );
 
-        const categorias = Array.isArray(categoriasRes)
-          ? categoriasRes
-          : [];
+        const categorias = Array.isArray(categoriasRes) ? categoriasRes : [];
 
         const filtradosBajos = productos.filter(
-          (p) =>
-            Number(p.stock ?? 0) <= Number(p.stock_minimo ?? 5)
+          (p) => Number(p.stock ?? 0) <= Number(p.stock_minimo ?? 5),
         );
 
         const valorTotal = productos.reduce(
-          (acc, p) =>
-            acc + Number(p.precio || 0) * Number(p.stock || 0),
-          0
+          (acc, p) => acc + Number(p.precio || 0) * Number(p.stock || 0),
+          0,
         );
 
         const nuevasStats = {
@@ -362,7 +342,7 @@ function InicioDashboard() {
         const nuevaSerie = construirSerieValorInventario(
           productos,
           movimientosRes,
-          valorTotal
+          valorTotal,
         );
 
         setStats(nuevasStats);
@@ -378,10 +358,7 @@ function InicioDashboard() {
         });
       } catch (error) {
         if (!silencioso) {
-          console.error(
-            "Error al cargar el resumen del dashboard:",
-            error
-          );
+          console.error("Error al cargar el resumen del dashboard:", error);
         }
       } finally {
         if (!silencioso) {
@@ -389,7 +366,7 @@ function InicioDashboard() {
         }
       }
     },
-    [idEmpresa]
+    [idEmpresa],
   );
 
   useEffect(() => {
@@ -412,18 +389,16 @@ function InicioDashboard() {
     };
   }, [cargarResumen]);
 
-  const formatoMoneda = (valor) =>
-    `$${Number(valor || 0).toLocaleString()}`;
+  const formatoMoneda = (valor) => `$${Number(valor || 0).toLocaleString()}`;
 
   return (
-    <div className="dashboard-container">
+    <div className="dashboard-container dashboard-modern">
       <div className="dashboard-header-top">
         <div>
           <h2>Panel Principal</h2>
           <p className="dashboard-welcome">
-            Bienvenido de nuevo,{" "}
-            <strong>{usuario?.nombre || "Usuario"}</strong>. Aquí tienes el
-            estado actual de tu inventario.
+            Bienvenido de nuevo, <strong>{usuario?.nombre || "Usuario"}</strong>
+            . Aquí tienes el estado actual de tu inventario.
           </p>
         </div>
       </div>
@@ -462,7 +437,7 @@ function InicioDashboard() {
         <div className="dash-card card-emerald">
           <div className="dash-card-info">
             <span className="dash-card-title">Valor del Inventario</span>
-            <p className="dash-card-number">
+            <p className="dash-card-number inventory-highlight">
               {cargando ? "..." : formatoMoneda(stats.valorInventario)}
             </p>
           </div>
@@ -470,13 +445,8 @@ function InicioDashboard() {
         </div>
       </div>
 
-      <div
-        className="dashboard-section"
-        style={{ marginBottom: "1.5rem" }}
-      >
-        <h3 className="section-title">
-          🔔 Alertas de Stock Crítico
-        </h3>
+      <div className="dashboard-section" style={{ marginBottom: "1.5rem" }}>
+        <h3 className="section-title">🔔 Alertas de Stock Crítico</h3>
 
         {cargando && productosBajos.length === 0 ? (
           <div className="dashboard-empty">
@@ -486,8 +456,8 @@ function InicioDashboard() {
           <div className="dashboard-empty">
             <span className="empty-icon">✅</span>
             <p>
-              ¡Excelente! No hay productos por debajo o en su stock mínimo
-              en este momento.
+              ¡Excelente! No hay productos por debajo o en su stock mínimo en
+              este momento.
             </p>
           </div>
         ) : (
@@ -508,8 +478,16 @@ function InicioDashboard() {
                     <td>{p.codigo}</td>
                     <td className="font-weight-medium">{p.nombre}</td>
                     <td>
-                      <span className="badge-low">
-                        {p.stock} unidades
+                      <span
+                        className={
+                          Number(p.stock) <= Number(p.stock_minimo ?? 5) / 2
+                            ? "badge-danger"
+                            : "badge-low"
+                        }
+                      >
+                        {Number(p.stock) <= Number(p.stock_minimo ?? 5) / 2
+                          ? `🔴 ${p.stock} unidades`
+                          : `🟡 ${p.stock} unidades`}
                       </span>
                     </td>
                     <td>{p.stock_minimo ?? 5} un.</td>
@@ -525,9 +503,7 @@ function InicioDashboard() {
       <div className="dashboard-charts-grid">
         <div className="dashboard-section chart-card-box">
           <div className="chart-card-header">
-            <span className="chart-mini-badge emerald-badge">
-              📈
-            </span>
+            <span className="chart-mini-badge emerald-badge">📈</span>
             <div>
               <h3 className="section-title" style={{ margin: 0 }}>
                 Valor del Inventario
@@ -543,9 +519,7 @@ function InicioDashboard() {
 
         <div className="dashboard-section chart-card-box">
           <div className="chart-card-header">
-            <span className="chart-mini-badge amber-badge">
-              📊
-            </span>
+            <span className="chart-mini-badge amber-badge">📊</span>
             <div>
               <h3 className="section-title" style={{ margin: 0 }}>
                 Clasificación ABC
@@ -556,18 +530,71 @@ function InicioDashboard() {
             </div>
           </div>
 
-          <div className="abc-grid">
-            <div className="abc-item">
-              <span className="abc-num abc-a">{abc.claseA}</span>
-              <span className="abc-label">Clase A</span>
+          <div className="abc-modern">
+            <div className="abc-stat-card">
+              <div className="abc-card-header">
+                <span>Clase A</span>
+                <strong>{abc.claseA}</strong>
+              </div>
+
+              <div className="abc-bar">
+                <div
+                  className="abc-fill abc-fill-a"
+                  style={{
+                    width: `${
+                      (abc.claseA /
+                        Math.max(abc.claseA + abc.claseB + abc.claseC, 1)) *
+                      100
+                    }%`,
+                  }}
+                />
+              </div>
+
+              <small>Productos de mayor impacto</small>
             </div>
-            <div className="abc-item">
-              <span className="abc-num abc-b">{abc.claseB}</span>
-              <span className="abc-label">Clase B</span>
+
+            <div className="abc-stat-card">
+              <div className="abc-card-header">
+                <span>Clase B</span>
+                <strong>{abc.claseB}</strong>
+              </div>
+
+              <div className="abc-bar">
+                <div
+                  className="abc-fill abc-fill-b"
+                  style={{
+                    width: `${
+                      (abc.claseB /
+                        Math.max(abc.claseA + abc.claseB + abc.claseC, 1)) *
+                      100
+                    }%`,
+                  }}
+                />
+              </div>
+
+              <small>Productos de importancia media</small>
             </div>
-            <div className="abc-item">
-              <span className="abc-num abc-c">{abc.claseC}</span>
-              <span className="abc-label">Clase C</span>
+
+            <div className="abc-stat-card">
+              <div className="abc-card-header">
+                <span>Clase C</span>
+                <strong>{abc.claseC}</strong>
+              </div>
+
+              <div className="abc-bar">
+                <div
+                  className="abc-fill abc-fill-c"
+                  style={{
+                    width: `${
+                      (abc.claseC /
+                        Math.max(abc.claseA + abc.claseB + abc.claseC, 1)) *
+                      100
+                    }%`,
+                  }}
+                />
+              </div>
+
+              <small>Productos de menor impacto</small>
             </div>
           </div>
         </div>
